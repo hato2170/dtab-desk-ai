@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#090b10" id="theme-color-meta">
+  <title>dtab Desk AI — 茅ヶ崎</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="dim-overlay" class="dim-overlay" aria-hidden="true"></div>
+
+  <div id="app" class="app theme-interior">
+    <div class="bg-glow glow-one" aria-hidden="true"></div>
+    <div class="bg-glow glow-two" aria-hidden="true"></div>
+    <div class="bg-vignette" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><span class="brand-dot"></span></span>
+        <span class="brand-copy">
+          <span class="brand-title">DESK AI</span>
+          <span class="brand-sub">CHIGASAKI</span>
+        </span>
+        <span id="timer-chip" class="timer-chip hidden" aria-live="polite"></span>
+      </div>
+
+      <div class="top-actions">
+        <div class="theme-switch" role="group" aria-label="テーマ切替">
+          <button type="button" class="theme-option active" id="theme-interior-btn" data-theme="interior" aria-pressed="true">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"></rect><path d="M4 10h16"></path><path d="M9 5v14"></path></svg>
+            <span>インテリア</span>
+          </button>
+          <button type="button" class="theme-option" id="theme-companion-btn" data-theme="companion" aria-pressed="false">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.2s-7.1-4.4-7.1-9.7A4.2 4.2 0 0 1 12 7a4.2 4.2 0 0 1 7.1 3.5c0 5.3-7.1 9.7-7.1 9.7z"></path></svg>
+            <span>相棒</span>
+          </button>
+        </div>
+
+        <button type="button" class="icon-btn" id="settings-btn" aria-label="設定" title="設定">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.1"></circle><path d="M19.2 13.7a7.8 7.8 0 0 0 0-3.4l1.7-1.3-1.8-3.1-2 .8a7.8 7.8 0 0 0-2.9-1.7L14 2.8h-3.6L10 5a7.8 7.8 0 0 0-2.9 1.7l-2-.8-1.8 3.1 1.7 1.3a7.8 7.8 0 0 0 0 3.4l-1.7 1.3 1.8 3.1 2-.8a7.8 7.8 0 0 0 2.9 1.7l.4 2.2H14l.4-2.2a7.8 7.8 0 0 0 2.9-1.7l2 .8 1.8-3.1-1.9-1.3z"></path></svg>
+        </button>
+        <button type="button" class="icon-btn" id="fullscreen-btn" aria-label="全画面表示" title="全画面表示" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5"></path><path d="M20 9V4h-5"></path><path d="M4 15v5h5"></path><path d="M20 15v5h-5"></path></svg>
+        </button>
+        <button type="button" class="icon-btn" id="dim-btn" aria-label="夜間減光" title="夜間減光" aria-pressed="false">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 14.3A8.4 8.4 0 0 1 9.7 3.8 8.5 8.5 0 1 0 20.2 14.3z"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <section class="view interior-view" aria-label="おしゃれインテリア版">
+        <div class="hero-clock">
+          <div class="clock-line">
+            <span class="clock-main js-clock-hm">--:--</span>
+            <span class="clock-sec js-clock-sec">--</span>
+          </div>
+          <div class="clock-date js-date">日付を読み込み中</div>
+          <div class="clock-greeting js-greeting">Desk Display</div>
+        </div>
+
+        <div class="weather-card glass-card">
+          <div class="card-kicker">
+            <span class="pin-dot" aria-hidden="true"></span>
+            <span>茅ヶ崎市</span>
+            <span class="weather-updated js-weather-updated">取得中</span>
+          </div>
+          <div class="weather-main">
+            <div class="weather-icon js-weather-icon" aria-hidden="true"></div>
+            <div class="weather-temp-wrap">
+              <div class="weather-temp js-weather-temp">--<span class="deg">°</span></div>
+              <div class="weather-desc js-weather-desc">天気を取得中…</div>
+            </div>
+          </div>
+          <div class="weather-meta">
+            <div class="weather-meta-item">
+              <span class="meta-label">最高</span>
+              <span class="meta-value js-weather-high-val">--°</span>
+            </div>
+            <div class="weather-meta-sep" aria-hidden="true"></div>
+            <div class="weather-meta-item">
+              <span class="meta-label">最低</span>
+              <span class="meta-value js-weather-low-val">--°</span>
+            </div>
+            <div class="weather-meta-sep" aria-hidden="true"></div>
+            <div class="weather-meta-item">
+              <span class="meta-label">降水</span>
+              <span class="meta-value js-weather-rain-val">--%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="music-card glass-card interior-music js-music-card">
+          <div class="music-art" aria-hidden="true"><div class="music-art-ring"><span></span></div></div>
+          <div class="music-body">
+            <div class="music-top">
+              <div class="music-titles">
+                <div class="music-title js-track-title">Midnight Window</div>
+                <div class="music-sub js-track-sub">Lo-Fi Ambient</div>
+              </div>
+              <div class="music-controls">
+                <button type="button" class="music-btn js-prev" aria-label="前の曲" title="前の曲">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="2.4" height="14" rx="1"></rect><path d="M18.5 5.4v13.2L8.5 12z"></path></svg>
+                </button>
+                <button type="button" class="music-btn play-btn js-play" aria-label="再生" title="再生">
+                  <svg class="icon play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>
+                  <svg class="icon pause-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>
+                </button>
+                <button type="button" class="music-btn js-next" aria-label="次の曲" title="次の曲">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="16.6" y="5" width="2.4" height="14" rx="1"></rect><path d="M5.5 5.4v13.2L15.5 12z"></path></svg>
+                </button>
+              </div>
+            </div>
+            <div class="music-progress-wrap">
+              <span class="music-time js-music-current">0:00</span>
+              <div class="music-progress"><div class="music-progress-fill js-music-fill"></div></div>
+              <span class="music-time js-music-duration">0:00</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view companion-view" aria-label="かわいいAI相棒版">
+        <div class="companion-clock">
+          <div class="clock-line">
+            <span class="comp-clock-main js-clock-hm">--:--</span>
+            <span class="comp-clock-sec js-clock-sec">--</span>
+          </div>
+          <div class="comp-date js-date">日付を読み込み中</div>
+        </div>
+
+        <div class="weather-card comp-weather glass-card">
+          <div class="comp-weather-top">
+            <div class="weather-icon small js-weather-icon" aria-hidden="true"></div>
+            <div>
+              <div class="weather-temp small js-weather-temp">--°</div>
+              <div class="weather-desc js-weather-desc">取得中…</div>
+            </div>
+          </div>
+          <div class="comp-weather-meta">
+            <span>茅ヶ崎</span>
+            <span class="js-weather-high">最高 --°</span>
+            <span class="js-weather-rain">降水 --%</span>
+          </div>
+        </div>
+
+        <div class="buddy-wrap">
+          <span class="spark spark-one" aria-hidden="true"></span>
+          <span class="spark spark-two" aria-hidden="true"></span>
+          <span class="spark spark-three" aria-hidden="true"></span>
+          <span class="spark spark-four" aria-hidden="true"></span>
+          <div id="buddy" class="buddy" role="button" tabindex="0" aria-label="相棒に話しかける">
+            <div class="buddy-shadow" aria-hidden="true"></div>
+            <div class="buddy-ear ear-left" aria-hidden="true"></div>
+            <div class="buddy-ear ear-right" aria-hidden="true"></div>
+            <div class="buddy-body">
+              <div class="buddy-shine" aria-hidden="true"></div>
+              <div class="buddy-eye eye-left"><span class="buddy-pupil"></span></div>
+              <div class="buddy-eye eye-right"><span class="buddy-pupil"></span></div>
+              <div class="buddy-cheek cheek-left" aria-hidden="true"></div>
+              <div class="buddy-cheek cheek-right" aria-hidden="true"></div>
+              <div class="buddy-mouth" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="buddy-status-pill">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="buddy-status">タップして話しかけてね</span>
+          </div>
+        </div>
+
+        <div class="music-card glass-card companion-music js-music-card">
+          <button type="button" class="music-btn js-prev" aria-label="前の曲" title="前の曲">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="2.4" height="14" rx="1"></rect><path d="M18.5 5.4v13.2L8.5 12z"></path></svg>
+          </button>
+          <button type="button" class="music-btn play-btn js-play" aria-label="再生" title="再生">
+            <svg class="icon play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"></path></svg>
+            <svg class="icon pause-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1.2"></rect><rect x="13.5" y="5" width="4" height="14" rx="1.2"></rect></svg>
+          </button>
+          <button type="button" class="music-btn js-next" aria-label="次の曲" title="次の曲">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="16.6" y="5" width="2.4" height="14" rx="1"></rect><path d="M5.5 5.4v13.2L15.5 12z"></path></svg>
+          </button>
+          <div class="music-body">
+            <div class="music-title js-track-title">Midnight Window</div>
+            <div class="music-progress-wrap">
+              <div class="music-progress"><div class="music-progress-fill js-music-fill"></div></div>
+            </div>
+          </div>
+          <span class="music-time js-music-current">0:00</span>
+        </div>
+      </section>
+
+      <div id="response-card" class="response-card" role="status" aria-live="polite">
+        <div class="response-head">
+          <span class="response-dot" aria-hidden="true"></span>
+          <span id="response-source">CHAPPY</span>
+          <button type="button" id="response-close" class="response-close" aria-label="返答を閉じる">×</button>
+        </div>
+        <p id="response-text" class="response-text"></p>
+      </div>
+
+      <div class="dock">
+        <div id="ask-panel" class="ask-panel hidden">
+          <input id="ask-input" class="ask-input" type="text" placeholder="ここに質問を入力…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="AIへの質問">
+          <button type="button" id="ask-send" class="ask-send" aria-label="送信" title="送信">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15"></path><path d="M13 6l6 6-6 6"></path></svg>
+          </button>
+          <button type="button" id="ask-cancel" class="ask-cancel" aria-label="入力を閉じる" title="閉じる">×</button>
+        </div>
+
+        <button type="button" id="wave-pill" class="wave-pill" aria-label="話しかける・質問する">
+          <span class="mic-orb" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="11" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"></path><path d="M12 18v3"></path><path d="M8.5 21h7"></path></svg>
+          </span>
+          <span id="wave-bars" class="wave-bars" aria-hidden="true"></span>
+          <span id="wave-label" class="wave-label">タップして話す</span>
+        </button>
+      </div>
+    </main>
+  </div>
+
+  <div id="settings-modal" class="modal" aria-hidden="true">
+    <div class="modal-backdrop" id="settings-backdrop"></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <div>
+          <div class="modal-kicker">DESK AI SETTINGS</div>
+          <h2 id="settings-title">設定</h2>
+        </div>
+        <button type="button" id="settings-close" class="icon-btn modal-close" aria-label="設定を閉じる" title="閉じる">×</button>
+      </div>
+
+      <div class="setting-block">
+        <label for="gemini-key" class="setting-label">Gemini APIキー</label>
+        <p class="setting-help">入力したキーはこのタブレットのブラウザ内（localStorage）だけに保存され、コードや公開ページには含まれません。未設定でも時刻・天気・タイマー・音楽操作・雑談は動きます。</p>
+        <div class="key-row">
+          <input id="gemini-key" class="setting-input" type="password" placeholder="AIza..." autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button type="button" id="key-toggle" class="ghost-btn small">表示</button>
+        </div>
+        <div class="setting-row">
+          <label for="gemini-model" class="setting-label inline">モデル</label>
+          <input id="gemini-model" class="setting-input model-input" type="text" value="gemini-2.5-flash" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+      </div>
+
+      <div class="setting-block setting-inline">
+        <div>
+          <div class="setting-label">声で返事をする</div>
+          <div class="setting-help small">スピーカーから日本語で読み上げます。</div>
+        </div>
+        <label class="switch" aria-label="音声読み上げの切り替え">
+          <input id="tts-toggle" type="checkbox" checked>
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="voice-test" class="ghost-btn">声をテスト</button>
+        <button type="button" id="key-clear" class="ghost-btn danger">キーを消す</button>
+        <button type="button" id="settings-save" class="primary-btn">保存する</button>
+      </div>
+      <p id="settings-note" class="settings-note" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
