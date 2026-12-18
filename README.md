@@ -24,7 +24,7 @@ Huawei dtab Compact d-02H（Android 5.1.1）を卓上スマートAIディスプ�
   - 時刻・日付・天気・タイマー・音楽操作・テーマ切替・明るさ・全画面・雑談は、キーなしでもローカル処理で即座に返します。
   - 「STUTSかけて」「Kaneee流して」のように言うと、曲を自動検索してそのまま再生を始めます。
   - 設定（歯車）からGemini APIキーを入力すると、オープンな質問もGemini APIで直接回答します。キーはブラウザの `localStorage` にのみ保存され、コードや公開ページには含まれません。
-  - Gemini APIキーを入力していない場合の無料AI会話は、`app.js` 冒頭の `FREE_AI_URL`（1か所）に設定した中継サーバー（Gemini APIキーをサーバー側の環境変数にのみ持つ）へ自動で送ります。中継が未設定のあいだは従来どおりローカルの定型返答になります。
+  - Gemini APIキーを入力していない場合の無料AI会話は、`app.js` の `FREE_AI_URL` に設定した中継サーバー（Cloudflare Workers AI の無料枠を使う `https://dtab-gemini-proxy.hato-admin2026.workers.dev/api/chat`、APIキー不要）へ自動で送ります。
 - **全画面・夜間減光**: 右上のボタンで全画面表示と夜間減光を切り替えられます。状態は `localStorage` に保存されます。
 
 ## ローカルコマンドの例
@@ -48,5 +48,5 @@ Huawei dtab Compact d-02H（Android 5.1.1）を卓上スマートAIディスプ�
 ## プライバシー
 
 - APIキーや個人情報はリポジトリに含まれていません。
-- 外部通信は、Open-Meteo とmokoriの天気中継・wttr.in・気象庁（天気、予備含む）、曲の検索・再生時の `mokori.onrender.com` / `mokori-media.onrender.com`、iTunes Search API と Apple の画像・試聴配信（`mzstatic.com` / `audio-ssl.itunes.apple.com`）、およびGemini API（設定キー直接、または中継サーバー経由の無料会話）に対して行われます。
-- GeminiのAPIキーなど秘密情報はリポジトリや公開ページには含めません（中継サーバーの環境変数のみ）。
+- 外部通信は、Open-Meteo とmokoriの天気中継・wttr.in・気象庁（天気、予備含む）、曲の検索・再生時の `mokori.onrender.com` / `mokori-media.onrender.com`、iTunes Search API と Apple の画像・試聴配信（`mzstatic.com` / `audio-ssl.itunes.apple.com`）、およびGemini API（設定キー直接）またはCloudflare Workers AIの中継（`dtab-gemini-proxy.hato-admin2026.workers.dev`、無料会話）に対して行われます。
+- GeminiのAPIキーなど秘密情報はリポジトリや公開ページには含めません（中継サーバーの環境変数のみ）。無料会話の中継（Cloudflare Workers AI）はキー不要で動きます。
