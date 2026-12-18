@@ -958,10 +958,10 @@
     'アウェイ': 'away',     'アウト': 'out',     'アウトサイド': 'outside',     'アグリー': 'ugly',
     'アゲイン': 'again',     'アス': 'us',     'アズ': 'as',     'アット': 'at',
     'アップ': 'up',     'アップタウン': 'uptown',     'アデル': 'adele',     'アバウト': 'about',
-    'アム': 'am',     'アラウンド': 'around',     'アリアナ': 'ariana',     'アンダー': 'under',
+    'アム': 'am',     'アミーゴ': 'amigo',     'アラウンド': 'around',     'アリアナ': 'ariana',     'アンダー': 'under',
     'アンド': 'and',     'アー': 'are',     'イェー': 'yeah',     'イエス': 'yes',
     'イエスタデイ': 'yesterday',     'イエロー': 'yellow',     'イズ': 'is',     'イッツ': 'its',
-    'イット': 'it',     'イフ': 'if',     'イブニング': 'evening',     'イン': 'in',
+    'イット': 'it',     'イフ': 'if',     'イブ': 'eve',     'イブニング': 'evening',     'イン': 'in',
     'インサイド': 'inside',     'インサニティ': 'insanity',     'イントゥ': 'into',     'イージー': 'easy',
     'ウィズ': 'with',     'ウィッシュ': 'wish',     'ウィル': 'will',     'ウィンター': 'winter',
     'ウィンド': 'wind',     'ウィー': 'we',     'ウィーク': 'weak',     'ウィークンド': 'weeknd',
@@ -976,17 +976,17 @@
     'オーバー': 'over',     'オーライ': 'alright',     'オール': 'all',     'オールウェイズ': 'always',
     'オールド': 'old',     'カニエ': 'kanye',     'カベロ': 'cabello',     'カミラ': 'camila',
     'カム': 'come',     'カリフォルニア': 'california',     'ガガ': 'gaga',     'ガナ': 'gonna',
-    'ガーデン': 'garden',     'ガール': 'girl',     'ガールフレンド': 'girlfriend',     'キャット': 'cat',
+    'ガーデン': 'garden',     'ガール': 'girl',     'ガールフレンド': 'girlfriend',     'キャット': 'cat',     'キャロル': 'carol',
     'キャンディ': 'candy',     'キャンディー': 'candy',     'キャント': 'cant',     'キング': 'king',
     'ギブ': 'give',     'ギブミー': 'give me',     'クイーン': 'queen',     'クライ': 'cry',
-    'クラウド': 'cloud',     'クラシック': 'classic',     'クリスマス': 'christmas',     'クレイジー': 'crazy',
+    'クラウド': 'cloud',     'クラシック': 'classic',     'クリスマス': 'christmas',     'クリスマスイブ': 'christmas eve',     'クレイジー': 'crazy',
     'クール': 'cool',     'グッド': 'good',     'グッバイ': 'goodbye',     'グランデ': 'grande',
     'グリーン': 'green',     'ケイティ': 'katy',     'ゲーム': 'game',     'コズ': 'cause',
     'コーヒー': 'coffee',     'コールド': 'cold',     'コールドプレイ': 'coldplay',     'ゴッド': 'god',
     'ゴメス': 'gomez',     'ゴー': 'go',     'ゴースト': 'ghost',     'ゴールド': 'gold',
     'サイド': 'side',     'サイレント': 'silent',     'サウンド': 'sound',     'サマー': 'summer',
     'サム': 'sam',     'サムシング': 'something',     'サムタイムズ': 'sometimes',     'サムワン': 'someone',
-    'サン': 'sun',     'サンキュー': 'thank you',     'サンクス': 'thanks',     'サンシャイン': 'sunshine',
+    'サン': 'sun',     'サンキュー': 'thank you',     'サンクス': 'thanks',     'サンシャイン': 'sunshine',     'サンタ': 'santa',     'サンタクロース': 'santa claus',
     'サンダー': 'thunder',     'サード': 'third',     'ザット': 'that',     'シェイプ': 'shape',
     'シスター': 'sister',     'シックス': 'six',     'シティ': 'city',     'シャイ': 'shy',
     'シャイニング': 'shining',     'シャイニー': 'shiny',     'シャドウ': 'shadow',     'シュガー': 'sugar',
@@ -994,10 +994,10 @@
     'シルバー': 'silver',     'シンガー': 'singer',     'シンプル': 'simple',     'シー': 'sea',
     'シークレット': 'secret',     'シーラン': 'sheeran',     'ジェントルマン': 'gentleman',     'ジャクソン': 'jackson',
     'ジャスティン': 'justin',     'ジャスト': 'just',     'ジャズ': 'jazz',     'ジュード': 'jude',
-    'ジーン': 'jean',     'スイート': 'sweet',     'スウィフト': 'swift',     'スカイ': 'sky',
+    'ジーン': 'jean',     'ジングル': 'jingle',     'スイート': 'sweet',     'スウィフト': 'swift',     'スカイ': 'sky',
     'スタイルズ': 'styles',     'スター': 'star',     'スタート': 'start',     'スターライト': 'starlight',
     'ステイ': 'stay',     'ステイウィズミー': 'stay with me',     'ステージ': 'stage',     'ストリート': 'street',
-    'ストロング': 'strong',     'ストーム': 'storm',     'ストーリー': 'story',     'スノー': 'snow',
+    'ストロング': 'strong',     'ストーム': 'storm',     'ストーリー': 'story',     'スノー': 'snow',     'スノーマン': 'snowman',
     'スプリング': 'spring',     'スペシャル': 'special',     'スマイル': 'smile',     'スミス': 'smith',
     'スモール': 'small',     'スリー': 'three',     'スロー': 'slow',     'セカンド': 'second',
     'セクシー': 'sexy',     'セブン': 'seven',     'セレーナ': 'selena',     'センター': 'center',
@@ -1010,7 +1010,7 @@
     'テイク': 'take',     'テイクミー': 'take me',     'テイト': 'tate',     'テイラー': 'taylor',
     'テル': 'tell',     'テルミー': 'tell me',     'テン': 'ten',     'ディス': 'this',
     'ディーパー': 'deeper',     'デイ': 'day',     'デスパシート': 'despacito',     'デビル': 'devil',
-    'デュア': 'dua',     'トゥ': 'to',     'トゥゲザー': 'together',     'トゥデイ': 'today',
+    'デュア': 'dua',     'トゥ': 'to',     'トゥゲザー': 'together',     'トゥデイ': 'today',     'トナカイ': 'reindeer',
     'トゥナイト': 'tonight',     'トゥモロー': 'tomorrow',     'トウキョウ': 'tokyo',     'トップ': 'top',
     'トーキョー': 'tokyo',     'ドリーミング': 'dreaming',     'ドリーム': 'dream',     'ドリームス': 'dreams',
     'ドレイク': 'drake',     'ドント': 'dont',     'ドージャ': 'doja',     'ナイト': 'night',
@@ -1032,15 +1032,15 @@
     'ビール': 'beer',     'ピンク': 'pink',     'ピース': 'peace',     'ファイア': 'fire',
     'ファイブ': 'five',     'ファスト': 'fast',     'ファミリー': 'family',     'ファンク': 'funk',
     'ファンタジー': 'fantasy',     'ファースト': 'first',     'フィーリング': 'feeling',     'フィール': 'feel',
-    'フィールズ': 'feels',     'フォー': 'four',     'フォーエバー': 'forever',     'フライ': 'fly',
+    'フィールズ': 'feels',     'フォー': 'for',     'フォーエバー': 'forever',     'フライ': 'fly',
     'フライト': 'flight',     'フラワー': 'flower',     'フリー': 'free',     'フレイム': 'flame',
     'フレンズ': 'friends',     'フレンド': 'friend',     'フロム': 'from',     'フロント': 'front',
     'フー': 'who',     'フール': 'fool',     'フールズ': 'fools',     'ブライト': 'bright',
     'ブライトサイド': 'brightside',     'ブラザー': 'brother',     'ブラック': 'black',     'ブルー': 'blue',
     'ブルース': 'blues',     'ブルーノ': 'bruno',     'プリティー': 'pretty',     'プリテンダー': 'pretender',
-    'プリンス': 'prince',     'プリンセス': 'princess',     'プリーズ': 'please',     'プレイ': 'play',
+    'プリンス': 'prince',     'プリンセス': 'princess',     'プリーズ': 'please',     'プレイ': 'play',     'プレゼント': 'present',
     'プレイヤー': 'player',     'プース': 'puth',     'ヘイ': 'hey',     'ヘブン': 'heaven',
-    'ベイビー': 'baby',     'ベスト': 'best',     'ペイフォン': 'payphone',     'ペリー': 'perry',
+    'ベイビー': 'baby',     'ベスト': 'best',     'ペイフォン': 'payphone',     'ペリー': 'perry',     'ベル': 'bell',     'ベルス': 'bells',
     'ホエア': 'where',     'ホエン': 'when',     'ホット': 'hot',     'ホワイ': 'why',
     'ホワイト': 'white',     'ホワット': 'what',     'ホープ': 'hope',     'ホーム': 'home',
     'ボイス': 'voice',     'ボトム': 'bottom',     'ボーイ': 'boy',     'ボーイフレンド': 'boyfriend',
@@ -1112,6 +1112,8 @@
     var s = halfWidthText(value).toLowerCase();
     s = s.replace(/[\u2019'`\u00b4]/g, '');
     s = foldSimplified(s);
+    /* 「ラスト・クリスマス」と「ラストクリスマス」を同じに扱う（中黒は無視） */
+    s = s.replace(/[\u30fb\uff65]/g, '');
     s = s.replace(/[^0-9a-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g, '');
     return s;
   }
@@ -1125,6 +1127,7 @@
     var tok;
     var parts;
     s = s.replace(/[\u2019'`\u00b4]/g, '');
+    s = s.replace(/[\u30fb\uff65]/g, ' ');
     s = s.replace(/[^0-9a-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g, ' ');
     raw = s.split(' ');
     function push(t) {
@@ -1168,6 +1171,7 @@
     var piece;
     var en;
     var matched = 0;
+    var leftover = 0;
     while (i < run.length) {
       en = '';
       for (len = Math.min(maxLen, run.length - i); len >= 1; len--) {
@@ -1182,11 +1186,12 @@
         matched += 1;
       } else {
         buf += run.charAt(i);
+        leftover += 1;
         i += 1;
       }
     }
     if (buf) { out.push(buf); }
-    return { text: trim(out.join(' ').replace(/\s+/g, ' ')), matched: matched > 0 };
+    return { text: trim(out.join(' ').replace(/\s+/g, ' ')), matched: matched > 0, leftover: leftover };
   }
 
   /* クエリ中のカタカナのかたまりを英語に直す。
@@ -1203,7 +1208,9 @@
     while ((m = re.exec(text)) !== null) {
       fullParts.push(text.slice(last, m.index));
       seg = katakanaRunToEnglish(m[0]);
-      if (seg.matched) {
+      /* ぜんぶ英語に置き換えられた語だけ使う（「サンタテルミー」を中途半端に
+         「sun タ tell me」のような壊れた検索語にしないため） */
+      if (seg.matched && seg.leftover === 0) {
         any = true;
         fullParts.push(' ' + seg.text + ' ');
         kanaParts.push(seg.text);
@@ -1218,6 +1225,12 @@
       full: trim(fullParts.join('').replace(/\s+/g, ' ')),
       kanaOnly: trim(kanaParts.join(' '))
     };
+  }
+
+  /* カタカナ以外に漢字・ひらがな・ハングルが残っているか（日本語の曲名まじりのとき） */
+  function hasJapaneseOutsideKatakana(text) {
+    var rest = halfWidthText(text).replace(/[\u30a0-\u30ff\u30fc]+/g, '');
+    return /[\u3040-\u309f\u3400-\u9fff\uac00-\ud7af]/.test(rest);
   }
 
   function buildMusicQueryForms(q) {
@@ -1237,13 +1250,52 @@
     exp = expandKanaInQuery(q);
     if (exp) {
       if (compactMatch(exp.full) !== compactMatch(q)) { add(exp.full, 'english'); }
-      if (exp.kanaOnly && compactMatch(exp.kanaOnly) !== compactMatch(exp.full)) { add(exp.kanaOnly, 'kana'); }
+      /* カタカナ部分だけの形は、それ以外が英字・数字のときだけ使う（「青春アミーゴ」で「amigo」だけにしない） */
+      if (exp.kanaOnly && compactMatch(exp.kanaOnly) !== compactMatch(exp.full) && !hasJapaneseOutsideKatakana(q)) { add(exp.kanaOnly, 'kana'); }
     }
     return forms;
   }
 
   function hasKatakana(text) {
     return /[\u30a0-\u30ff]/.test(String(text || ''));
+  }
+
+  /* 入力から「かけて」「流して」「の曲」などの頼み言葉を落として曲名・アーティスト名だけにする。
+     （モーダルの検索BOXでも「サンタテルミーかけて」「青春アミーゴかけて」がそのまま使えるように） */
+  function cleanMusicSearchQuery(rawText) {
+    var q = trim(rawText);
+    var qLower;
+    var prefixes = ['ねえ', 'あのう', 'あのさ', 'あのー', 'ちょっと', 'お願い', 'おねがい', 'please'];
+    var suffixes = [
+      'かけてよ', 'かけて', '流してよ', '流して', 'ながして', '再生して', 'さいせいして',
+      '鳴らして', 'ならして', '聞かせて', '聴かせて', '聞きたい', '聴きたい', '再生',
+      'の曲', 'の音楽', 'のミュージック', 'のうた', '一曲', 'いっきょく', '1曲', 'bgm', '作業用',
+      'おすすめ', 'オススメ', 'って', 'っていう', 'という', '曲', '音楽', 'ミュージック', 'を', 'の'
+    ];
+    var i;
+    var changed;
+    if (!q) { return ''; }
+    q = trim(q.replace(/[、。,.!！?？「」『』"'`]/g, ' ').replace(/\s+/g, ' '));
+    qLower = q.toLowerCase();
+    for (i = 0; i < prefixes.length; i++) {
+      if (qLower.length > prefixes[i].length + 1 && qLower.indexOf(prefixes[i]) === 0) {
+        q = trim(q.slice(prefixes[i].length));
+        break;
+      }
+    }
+    changed = true;
+    while (changed) {
+      changed = false;
+      qLower = q.toLowerCase();
+      for (i = 0; i < suffixes.length; i++) {
+        if (q.length > suffixes[i].length && qLower.slice(-suffixes[i].length) === suffixes[i]) {
+          q = trim(q.slice(0, q.length - suffixes[i].length));
+          changed = true;
+          break;
+        }
+      }
+    }
+    return trim(q.replace(/\s+/g, ' '));
   }
 
   function scoreTrackRelevance(forms, queryTextLower, track) {
@@ -1301,6 +1353,96 @@
 
   function titleWordCount(track) {
     return splitQueryTokens(track.title || '').length;
+  }
+
+  /* iTunes に原曲が無い（カバー・カラオケ・オルゴール版だけ）のとき、曲名に書かれる
+     「(原曲歌手:修二と彰)」「(オリジナルアーティスト:修二と彰)」「(Originally performed by 修二と彰)」
+     から原曲アーティスト名を拾う（ジャニーズ等のiTunes非配信曲の手がかり）。 */
+  var MUSIC_ORIGINAL_HINT_RES = [
+    /原曲(?:歌手|アーティスト|アーチスト)?\s*[:：]\s*([^)）\]】]+)/,
+    /オリジナルアーティスト\s*[:：]\s*([^)）\]】]+)/,
+    /original\s*artist\s*[:：]\s*([^)）\]】]+)/i,
+    /original(?:ly)?\s+(?:performed|recorded)\s+by\s+([^)）\]】]+)/i
+  ];
+
+  function collectOriginalArtistHints(tracks) {
+    var out = [];
+    var i;
+    var k;
+    var hay;
+    var m;
+    var name;
+    if (!tracks || !tracks.length) { return out; }
+    for (i = 0; i < tracks.length; i++) {
+      hay = String(tracks[i].title || '') + ' ' + String(tracks[i].album || '');
+      for (k = 0; k < MUSIC_ORIGINAL_HINT_RES.length; k++) {
+        m = hay.match(MUSIC_ORIGINAL_HINT_RES[k]);
+        if (m && m[1]) {
+          name = trim(m[1]);
+          if (name && out.indexOf(name) === -1) { out.push(name); }
+        }
+      }
+    }
+    return out;
+  }
+
+  function hintHitCount(track, hints) {
+    var i;
+    var hay;
+    var key;
+    var hit = 0;
+    if (!hints || !hints.length) { return 0; }
+    hay = compactMatch(String(track.title || '') + ' ' + String(track.artist || '') + ' ' + String(track.album || ''));
+    for (i = 0; i < hints.length; i++) {
+      key = compactMatch(hints[i]);
+      if (key && hay.indexOf(key) !== -1) { hit += 1; }
+    }
+    return hit;
+  }
+
+  /* iTunes の結果と mokori のサーバー音源（Bilibili等・そのままフル尺再生できる）をまとめて採点。
+     同点なら、フル尺をすぐ再生できるもの → 原曲アーティスト名がタイトルにあるもの を上位にする。 */
+  function mergeServerFirstTracks(baseTracks, serverTracks, forms, queryTextLower, hints, limit) {
+    var pool = [];
+    var seen = {};
+    var scored = [];
+    var out = [];
+    var max = limit || 20;
+    var i;
+    var t;
+    var key;
+    var s;
+    function push(track) {
+      if (!track) { return; }
+      key = compactMatch(track.artist || '') + '|' + compactMatch(track.title || '');
+      if (!key || seen[key]) { return; }
+      seen[key] = true;
+      pool.push(track);
+    }
+    if (baseTracks) { for (i = 0; i < baseTracks.length; i++) { push(baseTracks[i]); } }
+    if (serverTracks) { for (i = 0; i < serverTracks.length; i++) { push(serverTracks[i]); } }
+    for (i = 0; i < pool.length; i++) {
+      t = pool[i];
+      s = scoreTrackRelevance(forms, queryTextLower, t);
+      if (s < MUSIC_MATCH_MIN) { continue; }
+      scored.push({
+        track: t,
+        score: s,
+        full: t.fullUrl ? 1 : 0,
+        hint: hintHitCount(t, hints),
+        words: titleWordCount(t),
+        idx: i
+      });
+    }
+    scored.sort(function (a, b) {
+      if (Math.abs(b.score - a.score) > 0.001) { return b.score - a.score; }
+      if (a.full !== b.full) { return b.full - a.full; }
+      if (a.hint !== b.hint) { return b.hint - a.hint; }
+      if (a.words !== b.words) { return a.words - b.words; }
+      return a.idx - b.idx;
+    });
+    for (i = 0; i < scored.length && out.length < max; i++) { out.push(scored[i].track); }
+    return out;
   }
 
   function cleanAiQuery(text) {
@@ -1643,6 +1785,9 @@
     }
     scored.sort(function (a, b) {
       if (Math.abs(b.score - a.score) > 0.001) { return b.score - a.score; }
+      var af = a.track.fullUrl ? 1 : 0;
+      var bf = b.track.fullUrl ? 1 : 0;
+      if (af !== bf) { return bf - af; }
       var ae = titleWordCount(a.track);
       var be = titleWordCount(b.track);
       if (ae !== be) { return ae - be; }
@@ -1739,7 +1884,7 @@
       finish('');
       return;
     }
-    try { xhr.timeout = 5500; } catch (e1) {}
+    try { xhr.timeout = 7500; } catch (e1) {}
     xhr.onreadystatechange = function () {
       var data = null;
       var term = '';
@@ -1747,7 +1892,7 @@
       if (xhr.status >= 200 && xhr.status < 300) {
         try { data = JSON.parse(xhr.responseText); } catch (e2) { data = null; }
         if (data) {
-          term = cleanAiQuery(data.query || data.reply || '');
+          term = cleanMusicSearchQuery(cleanAiQuery(data.query || data.reply || ''));
           if (term && compactMatch(term) !== compactMatch(query)) {
             finish(term);
             return;
@@ -1758,7 +1903,7 @@
     };
     xhr.onerror = function () { finish(''); };
     xhr.ontimeout = function () { finish(''); };
-    guard = setTimeout(function () { finish(''); }, 6500);
+    guard = setTimeout(function () { finish(''); }, 8500);
     try {
       xhr.send(JSON.stringify({ query: query }));
     } catch (e3) {
@@ -1775,7 +1920,7 @@
   var musicSearchCache = {};
 
   function smartSearchMusic(query, callback) {
-    var q = trim(query);
+    var q = cleanMusicSearchQuery(trim(query));
     var cacheKey;
     var cached;
     var forms;
@@ -1818,7 +1963,24 @@
 
     searchItunesTerms(baseTerms, forms, queryTextLower, function (err1, matched1) {
       if (matched1 && matched1.length) {
-        done(null, matched1, { usedTerm: baseTerms[0], source: 'itunes' });
+        var hints = collectOriginalArtistHints(matched1);
+        if (!hints.length) {
+          done(null, matched1, { usedTerm: baseTerms[0], source: 'itunes' });
+          return;
+        }
+        /* iTunes に原曲が無くカバー・カラオケ版しか返らないとき（ジャニーズ等の定番曲）は、
+           mokori のサーバー音源（Bilibili等）から原曲のフル尺を探して上位に出す */
+        fetchMokoriSearch(q, function (err2, tracks2) {
+          var merged = null;
+          if (!err2 && tracks2 && tracks2.length) {
+            merged = mergeServerFirstTracks(matched1, tracks2, forms, queryTextLower, hints);
+          }
+          if (merged && merged.length) {
+            done(null, merged, { usedTerm: baseTerms[0], source: 'itunes+mokori', originalArtist: hints[0] });
+          } else {
+            done(null, matched1, { usedTerm: baseTerms[0], source: 'itunes' });
+          }
+        });
         return;
       }
 
@@ -2410,7 +2572,7 @@
   function runMusicModalSearch() {
     var input = byId('music-search-input');
     var note = byId('music-search-note');
-    var q = input ? trim(input.value) : '';
+    var q = cleanMusicSearchQuery(input ? trim(input.value) : '');
 
     if (!q) {
       if (note) {
@@ -2446,7 +2608,7 @@
   }
 
   function startSongSearch(query) {
-    var q = trim(query);
+    var q = cleanMusicSearchQuery(trim(query));
     if (!q) {
       return;
     }
