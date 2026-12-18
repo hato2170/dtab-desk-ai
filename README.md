@@ -14,7 +14,7 @@ Huawei dtab Compact d-02H（Android 5.1.1）を卓上スマートAIディスプ�
 ## 主な機能
 
 - **時計・日付**: 24時間表示の大きな時計（HH:MM＋秒）、日付・曜日。
-- **茅ヶ崎の天気**: Open-Meteo APIから取得。現在気温、天気アイコン、最高・最低気温、降水確率を表示。30分ごとに自動更新し、直前のデータをキャッシュします。
+- **茅ヶ崎の天気**: Open-Meteo APIから取得。現在気温、天気アイコン、最高・最低気温、降水確率を表示。30分ごとに自動更新し、直前のデータをキャッシュします。旧Android端末で直接取得に失敗したときは、`mokori.onrender.com` / `mokori-media.onrender.com` の `/api/weather` 中継 → wttr.in → 気象庁（神奈川県）の順で自動フォールバックします。すべて失敗したときは、どの取得先がどんな理由（通信エラー(0)・HTTP 5xx・タイムアウト等）で失敗したかをカード内に小さく表示します。
 - **音楽プレイヤー**: 2つのモードを切り替えて再生できます。
   - **作業用BGM（内蔵Lo-Fi）**: Web Audio APIで合成する4曲のLo-Fi/アンビエントBGM。再生・一時停止、前の曲・次の曲、進行バー、曲名表示。外部音源やAPIキーは不要です。
   - **曲・アーティスト検索（本物の曲）**: 音楽カードの🔍ボタンで検索画面をひらき、アーティスト名・曲名で検索してジャケット画像つきの一覧から選んで再生できます。検索は `mokori.onrender.com` / `mokori-media.onrender.com` の `/api/music/search`（CORS `*`）を使い、使えないときは iTunes Search API にフォールバックします。再生は、まず `mokori-media.onrender.com` の `/api/music/full` でフル尺の音源を解決し、`/api/music/fullfile`（Range配信の mp3/mp4）で1曲まるごと再生。見つからない・失敗したときは iTunes の30秒プレビューに自動で切り替わります。検索画面の下から作業用BGMにもいつでも戻れます。
@@ -48,5 +48,5 @@ Huawei dtab Compact d-02H（Android 5.1.1）を卓上スマートAIディスプ�
 ## プライバシー
 
 - APIキーや個人情報はリポジトリに含まれていません。
-- 外部通信は、Open-Meteo（天気）、曲の検索・再生時の `mokori.onrender.com` / `mokori-media.onrender.com`、iTunes Search API と Apple の画像・試聴配信（`mzstatic.com` / `audio-ssl.itunes.apple.com`）、およびGemini API（設定キー直接、または中継サーバー経由の無料会話）に対して行われます。
+- 外部通信は、Open-Meteo とmokoriの天気中継・wttr.in・気象庁（天気、予備含む）、曲の検索・再生時の `mokori.onrender.com` / `mokori-media.onrender.com`、iTunes Search API と Apple の画像・試聴配信（`mzstatic.com` / `audio-ssl.itunes.apple.com`）、およびGemini API（設定キー直接、または中継サーバー経由の無料会話）に対して行われます。
 - GeminiのAPIキーなど秘密情報はリポジトリや公開ページには含めません（中継サーバーの環境変数のみ）。

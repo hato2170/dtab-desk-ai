@@ -139,6 +139,13 @@
   };
 
   var WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=35.33&longitude=139.40&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo';
+  /* 旧Androidで直接のOpen-Meteoが失敗したときの予備（中継→wttr.in→気象庁） */
+  var WEATHER_RELAYS = [
+    'https://mokori.onrender.com/api/weather?lat=35.33&lon=139.40',
+    'https://mokori-media.onrender.com/api/weather?lat=35.33&lon=139.40'
+  ];
+  var WEATHER_WTTR_URL = 'https://wttr.in/Chigasaki?format=j1';
+  var WEATHER_JMA_URL = 'https://www.jma.go.jp/bosai/forecast/data/forecast/140000.json';
   var WEEKDAYS = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
 
   var state = {
@@ -361,7 +368,7 @@
       temps[i].innerHTML = tempHtml;
     }
 
-    setTextAll('.js-weather-desc', describeWeather(weather.code));
+    setTextAll('.js-weather-desc', weather.descText || describeWeather(weather.code));
     setTextAll('.js-weather-high-val', formatInt(weather.high) + '°');
     setTextAll('.js-weather-low-val', formatInt(weather.low) + '°');
     setTextAll('.js-weather-rain-val', formatInt(weather.rain) + '%');
@@ -387,60 +394,77 @@
     }
   }
 
-  function weatherFailed() {
-    if (state.weather) {
-      setTextAll('.js-weather-updated', formatHHMM(state.weather.updatedAt || Date.now()) + ' 前回');
-    } else {
-      setTextAll('.js-weather-updated', '取得待ち');
-      setTextAll('.js-weather-desc', '天気を取得できません');
+  function weatherErrorText(err) {
+    if (!err) {
+      return '不明';
+    }
+    if (err.kind === 'timeout') {
+      return 'タイムアウト';
+    }
+    if (err.kind === 'http') {
+      return 'HTTP ' + err.status;
+    }
+    if (err.kind === 'parse') {
+      return 'JSON不正';
+    }
+    if (err.kind === 'schema') {
+      return '応答不正';
+    }
+    return '通信エラー(0)';
+  }
+
+  function weatherClockLabel() {
+    var d = new Date();
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function setWeatherDebug(text) {
+    var nodes = queryAll('.js-weather-debug');
+    var labels = queryAll('.js-weather-updated');
+    var i;
+    for (i = 0; i < nodes.length; i++) {
+      if (text) {
+        nodes[i].textContent = text;
+        removeClass(nodes[i], 'hidden');
+      } else {
+        nodes[i].textContent = '';
+        addClass(nodes[i], 'hidden');
+      }
+    }
+    for (i = 0; i < labels.length; i++) {
+      if (text) {
+        labels[i].setAttribute('title', text);
+      } else {
+        labels[i].removeAttribute('title');
+      }
     }
   }
 
-  function applyWeatherFromApi(data) {
-    var current = data && data.current ? data.current : null;
-    var daily = data && data.daily ? data.daily : null;
-    var weather;
-
-    if (!current || typeof current.temperature_2m === 'undefined') {
-      weatherFailed();
-      return;
-    }
-
-    weather = {
-      temp: Number(current.temperature_2m),
-      code: Number(current.weather_code),
-      high: daily && daily.temperature_2m_max ? Number(daily.temperature_2m_max[0]) : NaN,
-      low: daily && daily.temperature_2m_min ? Number(daily.temperature_2m_min[0]) : NaN,
-      rain: daily && daily.precipitation_probability_max ? Number(daily.precipitation_probability_max[0]) : NaN,
-      updatedAt: Date.now()
-    };
-
-    if (isNaN(weather.temp)) {
-      weatherFailed();
-      return;
-    }
-
-    state.weather = weather;
-    storageSet(STORAGE_KEYS.weather, JSON.stringify(weather));
-    renderWeather(weather, formatHHMM(new Date()) + ' 更新');
-  }
-
-  function fetchWeather() {
+  function requestWeatherJson(url, timeoutMs, callback) {
     var xhr;
+    var finished = false;
+    var guard = null;
+
+    function done(err, data) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      if (guard) {
+        clearTimeout(guard);
+        guard = null;
+      }
+      callback(err, data);
+    }
+
     try {
       xhr = new XMLHttpRequest();
+      xhr.open('GET', url, true);
     } catch (e) {
-      weatherFailed();
+      done({ kind: 'network', status: 0 }, null);
       return;
     }
-
-    xhr.open('GET', WEATHER_URL, true);
-    try {
-      xhr.timeout = 15000;
-    } catch (e) {
-      /* older XHR may not support timeout */
-    }
-
+    try { xhr.timeout = timeoutMs || 8000; } catch (e1) {}
     xhr.onreadystatechange = function () {
       var data;
       if (xhr.readyState !== 4) {
@@ -449,27 +473,272 @@
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           data = JSON.parse(xhr.responseText);
-        } catch (err) {
-          weatherFailed();
+        } catch (e2) {
+          done({ kind: 'parse', status: xhr.status }, null);
           return;
         }
-        applyWeatherFromApi(data);
+        done(null, data);
+      } else if (xhr.status === 0) {
+        done({ kind: 'network', status: 0 }, null);
       } else {
-        weatherFailed();
+        done({ kind: 'http', status: xhr.status }, null);
       }
     };
-    xhr.onerror = function () {
-      weatherFailed();
-    };
-    xhr.ontimeout = function () {
-      weatherFailed();
-    };
-
+    xhr.onerror = function () { done({ kind: 'network', status: 0 }, null); };
+    xhr.ontimeout = function () { done({ kind: 'timeout', status: 0 }, null); };
+    guard = setTimeout(function () { done({ kind: 'timeout', status: 0 }, null); }, (timeoutMs || 8000) + 1200);
     try {
       xhr.send();
-    } catch (e) {
-      weatherFailed();
+    } catch (e3) {
+      done({ kind: 'network', status: 0 }, null);
     }
+  }
+
+  function parseOpenMeteoWeather(data) {
+    var current = data && data.current ? data.current : null;
+    var daily = data && data.daily ? data.daily : null;
+    var weather;
+
+    if (!current || typeof current.temperature_2m === 'undefined') {
+      return null;
+    }
+    weather = {
+      temp: Number(current.temperature_2m),
+      code: Number(current.weather_code),
+      high: daily && daily.temperature_2m_max ? Number(daily.temperature_2m_max[0]) : NaN,
+      low: daily && daily.temperature_2m_min ? Number(daily.temperature_2m_min[0]) : NaN,
+      rain: daily && daily.precipitation_probability_max ? Number(daily.precipitation_probability_max[0]) : NaN,
+      updatedAt: Date.now(),
+      source: 'open-meteo'
+    };
+    if (isNaN(weather.temp) || isNaN(weather.code)) {
+      return null;
+    }
+    return weather;
+  }
+
+  function wwoToWmo(code) {
+    var c = Number(code);
+    if (c === 113) {
+      return 0;
+    }
+    if (c === 116) {
+      return 1;
+    }
+    if (c === 119 || c === 122) {
+      return 3;
+    }
+    if (c === 143 || c === 248 || c === 260) {
+      return 45;
+    }
+    if (c === 200 || c === 386 || c === 389 || c === 392 || c === 395) {
+      return 95;
+    }
+    if (c === 179 || c === 182 || c === 185 || c === 227 || c === 230 || c === 317 || c === 320 || c === 323 || c === 326 || c === 329 || c === 332 || c === 335 || c === 338 || c === 350 || c === 362 || c === 365 || c === 368 || c === 371 || c === 374 || c === 377) {
+      return 71;
+    }
+    if (c === 176 || c === 263 || c === 266 || c === 281 || c === 284 || c === 293 || c === 296 || c === 299 || c === 302 || c === 305 || c === 308 || c === 311 || c === 314 || c === 353 || c === 356 || c === 359) {
+      return 61;
+    }
+    return 3;
+  }
+
+  function parseWttrWeather(data) {
+    var cur = data && data.current_condition && data.current_condition[0] ? data.current_condition[0] : null;
+    var days = data && data.weather ? data.weather : null;
+    var today = days && days[0] ? days[0] : null;
+    var rain = NaN;
+    var hourly;
+    var i;
+    var v;
+    var weather;
+
+    if (!cur || typeof cur.temp_C === 'undefined') {
+      return null;
+    }
+    if (today && today.hourly && today.hourly.length) {
+      hourly = today.hourly;
+      for (i = 0; i < hourly.length; i++) {
+        if (hourly[i] && typeof hourly[i].chanceofrain !== 'undefined') {
+          v = Number(hourly[i].chanceofrain);
+          if (!isNaN(v) && (isNaN(rain) || v > rain)) {
+            rain = v;
+          }
+        }
+      }
+    }
+    weather = {
+      temp: Number(cur.temp_C),
+      code: wwoToWmo(cur.weatherCode),
+      high: today ? Number(today.maxtempC) : NaN,
+      low: today ? Number(today.mintempC) : NaN,
+      rain: rain,
+      updatedAt: Date.now(),
+      source: 'wttr.in'
+    };
+    if (isNaN(weather.temp)) {
+      return null;
+    }
+    return weather;
+  }
+
+  function jmaWeatherCode(text) {
+    var t = String(text || '');
+    if (t.indexOf('雪') !== -1) {
+      return 71;
+    }
+    if (t.indexOf('雷') !== -1) {
+      return 95;
+    }
+    if (t.indexOf('雨') !== -1) {
+      return 61;
+    }
+    if (t.indexOf('晴') !== -1 && t.indexOf('くもり') !== -1) {
+      return 2;
+    }
+    if (t.indexOf('晴') !== -1) {
+      return 0;
+    }
+    return 3;
+  }
+
+  function parseJmaWeather(data) {
+    var series;
+    var areaSets;
+    var east;
+    var i;
+    var j;
+    var a;
+    var desc = '';
+    var popToday = NaN;
+    var pops;
+    var popArea;
+    var today;
+    var td;
+    var weather;
+
+    if (!data || !data.length) {
+      return null;
+    }
+    series = data[0] && data[0].timeSeries ? data[0].timeSeries : null;
+    if (!series || !series.length) {
+      return null;
+    }
+    areaSets = series[0] && series[0].areas ? series[0].areas : [];
+    for (i = 0; i < areaSets.length; i++) {
+      a = areaSets[i];
+      if (a && a.area && (a.area.name === '東部' || a.area.name === '湘南')) {
+        east = a;
+        break;
+      }
+    }
+    if (!east && areaSets.length) {
+      east = areaSets[0];
+    }
+    if (!east || !east.weathers || !east.weathers.length) {
+      return null;
+    }
+    desc = String(east.weathers[0] || '').replace(/[\s　]+/g, ' ').replace(/^\s+|\s+$/g, '');
+
+    /* 今日の降水確率（東部） */
+    today = new Date();
+    today = today.getFullYear() + '-' + pad2(today.getMonth() + 1) + '-' + pad2(today.getDate());
+    if (series[1] && series[1].areas) {
+      for (i = 0; i < series[1].areas.length; i++) {
+        popArea = series[1].areas[i];
+        if (popArea && popArea.area && popArea.area.name === east.area.name) {
+          pops = popArea.pops || [];
+          for (j = 0; j < pops.length; j++) {
+            td = series[1].timeDefines && series[1].timeDefines[j] ? String(series[1].timeDefines[j]).slice(0, 10) : '';
+            if (td === today) {
+              if (isNaN(popToday) || Number(pops[j]) > popToday) {
+                popToday = Number(pops[j]);
+              }
+            }
+          }
+          break;
+        }
+      }
+    }
+
+    weather = {
+      temp: NaN,
+      code: jmaWeatherCode(desc),
+      high: NaN,
+      low: NaN,
+      rain: popToday,
+      descText: desc,
+      updatedAt: Date.now(),
+      source: '気象庁'
+    };
+    if (!desc) {
+      return null;
+    }
+    return weather;
+  }
+
+  function applyWeatherObject(weather) {
+    state.weather = weather;
+    storageSet(STORAGE_KEYS.weather, JSON.stringify(weather));
+    setWeatherDebug('');
+    renderWeather(weather, formatHHMM(new Date()) + ' 更新' + (weather.source && weather.source !== 'open-meteo' ? '・' + weather.source : ''));
+  }
+
+  function fetchWeather() {
+    var attempts = [];
+    var sources = [
+      { name: '直接', url: WEATHER_URL, parser: parseOpenMeteoWeather },
+      { name: '中継1', url: WEATHER_RELAYS[0], parser: parseOpenMeteoWeather },
+      { name: '中継2', url: WEATHER_RELAYS[1], parser: parseOpenMeteoWeather },
+      { name: 'wttr', url: WEATHER_WTTR_URL, parser: parseWttrWeather },
+      { name: 'JMA', url: WEATHER_JMA_URL, parser: parseJmaWeather }
+    ];
+    var idx = 0;
+
+    function formatAttempts() {
+      var parts = [];
+      var i;
+      for (i = 0; i < attempts.length; i++) {
+        parts.push(attempts[i].name + ':' + weatherErrorText(attempts[i].err));
+      }
+      return parts.join(' / ');
+    }
+
+    function finishFail() {
+      setWeatherDebug('天気取得失敗 → ' + formatAttempts() + '（端末時刻 ' + weatherClockLabel() + '）');
+      if (state.weather) {
+        setTextAll('.js-weather-updated', formatHHMM(state.weather.updatedAt || Date.now()) + ' 前回');
+      } else {
+        setTextAll('.js-weather-updated', '取得エラー');
+        setTextAll('.js-weather-desc', '天気を取得できません');
+      }
+    }
+
+    function tryNext() {
+      var src;
+      var weather;
+      if (idx >= sources.length) {
+        finishFail();
+        return;
+      }
+      src = sources[idx];
+      idx += 1;
+      requestWeatherJson(src.url, 8000, function (err, data) {
+        var parsed = null;
+        if (!err && data) {
+          parsed = src.parser(data);
+          if (parsed) {
+            applyWeatherObject(parsed);
+            return;
+          }
+          err = { kind: 'schema', status: 0 };
+        }
+        attempts.push({ name: src.name, err: err });
+        tryNext();
+      });
+    }
+
+    tryNext();
   }
 
   function weatherReply() {
@@ -480,7 +749,11 @@
       return 'いま天気を取得中だよ。ちょっと待ってから、もう一度聞いてね。';
     }
 
-    text = '茅ヶ崎は今 ' + formatTemp(w.temp) + '℃、' + describeWeather(w.code) + '。今日は最高 ' + formatInt(w.high) + '℃、最低 ' + formatInt(w.low) + '℃、降水確率は ' + formatInt(w.rain) + '% だよ。';
+    if (isNaN(Number(w.temp))) {
+      text = '茅ヶ崎は今 ' + (w.descText || describeWeather(w.code)) + '。降水確率は ' + formatInt(w.rain) + '% だよ。';
+    } else {
+      text = '茅ヶ崎は今 ' + formatTemp(w.temp) + '℃、' + (w.descText || describeWeather(w.code)) + '。今日は最高 ' + formatInt(w.high) + '℃、最低 ' + formatInt(w.low) + '℃、降水確率は ' + formatInt(w.rain) + '% だよ。';
+    }
     if (!isNaN(Number(w.rain)) && Number(w.rain) >= 50) {
       text += '雨が降りそうだから、傘があるといいかも。';
     } else if (!isNaN(Number(w.temp)) && Number(w.temp) <= 5) {
