@@ -144,6 +144,9 @@
     'https://mokori.onrender.com/api/weather?lat=35.33&lon=139.40',
     'https://mokori-media.onrender.com/api/weather?lat=35.33&lon=139.40'
   ];
+  /* Cloudflare Worker の天気中継（スリープなし・数百msで返る）。古いAndroidで
+     Open-Meteo 直アクセスや Render が詰まっても、ここが先に返せば表示できる。 */
+  var WEATHER_WORKER_URL = 'https://dtab-gemini-proxy.hato-admin2026.workers.dev/api/weather?lat=35.33&lon=139.40';
   var WEATHER_WTTR_URL = 'https://wttr.in/Chigasaki?format=j1';
   var WEATHER_JMA_URL = 'https://www.jma.go.jp/bosai/forecast/data/forecast/140000.json';
   var WEEKDAYS = ['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'];
@@ -677,29 +680,119 @@
     return weather;
   }
 
+  function parseRelayWeather(data) {
+    var weather;
+    if (!data || typeof data !== 'object') {
+      return null;
+    }
+    if (data.current && typeof data.current.temperature_2m !== 'undefined') {
+      return parseOpenMeteoWeather(data);
+    }
+    if (typeof data.temp === 'undefined' && typeof data.code === 'undefined') {
+      return null;
+    }
+    weather = {
+      temp: (data.temp === null || typeof data.temp === 'undefined') ? NaN : Number(data.temp),
+      code: Number(data.code),
+      high: (data.high === null || typeof data.high === 'undefined') ? NaN : Number(data.high),
+      low: (data.low === null || typeof data.low === 'undefined') ? NaN : Number(data.low),
+      rain: (data.rain === null || typeof data.rain === 'undefined') ? NaN : Number(data.rain),
+      descText: data.desc || '',
+      updatedAt: Date.now(),
+      source: data.source || '中継'
+    };
+    if (isNaN(weather.code)) {
+      return null;
+    }
+    if (isNaN(weather.temp) && !weather.descText) {
+      return null;
+    }
+    return weather;
+  }
+
   function applyWeatherObject(weather) {
     state.weather = weather;
     storageSet(STORAGE_KEYS.weather, JSON.stringify(weather));
     setWeatherDebug('');
-    renderWeather(weather, formatHHMM(new Date()) + ' 更新' + (weather.source && weather.source !== 'open-meteo' ? '・' + weather.source : ''));
+    var labelSource = weather.source || '';
+    if (labelSource === 'worker-open-meteo') { labelSource = 'Open-Meteo'; }
+    else if (labelSource === 'worker-jma') { labelSource = '気象庁'; }
+    renderWeather(weather, formatHHMM(new Date()) + ' 更新' + (labelSource && labelSource !== 'open-meteo' ? '・' + labelSource : ''));
   }
 
-  function fetchWeather() {
+  function raceWeather(sources, timeoutMs, callback) {
+    var finished = false;
+    var remaining = sources.length;
     var attempts = [];
-    var sources = [
-      { name: '直接', url: WEATHER_URL, parser: parseOpenMeteoWeather },
-      { name: '中継1', url: WEATHER_RELAYS[0], parser: parseOpenMeteoWeather },
-      { name: '中継2', url: WEATHER_RELAYS[1], parser: parseOpenMeteoWeather },
-      { name: 'wttr', url: WEATHER_WTTR_URL, parser: parseWttrWeather },
-      { name: 'JMA', url: WEATHER_JMA_URL, parser: parseJmaWeather }
+    var guard = null;
+    var i;
+
+    function finishOk(weather) {
+      if (finished) { return; }
+      finished = true;
+      if (guard) { clearTimeout(guard); guard = null; }
+      callback(null, weather, attempts);
+    }
+    function finishAll() {
+      if (finished) { return; }
+      finished = true;
+      if (guard) { clearTimeout(guard); guard = null; }
+      callback(attempts, null, attempts);
+    }
+    if (!sources.length) {
+      finishAll();
+      return;
+    }
+    for (i = 0; i < sources.length; i++) {
+      (function (idx, src) {
+        requestWeatherJson(src.url, timeoutMs, function (err, data) {
+          var parsed = null;
+          if (finished) { return; }
+          if (!err && data) {
+            parsed = src.parser(data);
+            if (parsed) {
+              finishOk(parsed);
+              return;
+            }
+            err = { kind: 'schema', status: 0 };
+          }
+          attempts[idx] = { name: src.name, err: err || { kind: 'network', status: 0 } };
+          remaining -= 1;
+          if (remaining <= 0) { finishAll(); }
+        });
+      })(i, sources[i]);
+    }
+    guard = setTimeout(function () {
+      var k;
+      if (finished) { return; }
+      for (k = 0; k < sources.length; k++) {
+        if (!attempts[k]) { attempts[k] = { name: sources[k].name, err: { kind: 'timeout', status: 0 } }; }
+      }
+      finishAll();
+    }, timeoutMs + 1800);
+  }
+
+  /* 天気は「速い取得元を並列に叩き、最初に返ったものを使う」。
+     1) Worker(Cloudflare) / mokori中継2つ / Open-Meteo直
+     2) だめなら 気象庁 / wttr.in を並列に */
+  function fetchWeather() {
+    var fastSources = [
+      { name: 'Worker', url: WEATHER_WORKER_URL, parser: parseRelayWeather },
+      { name: '中継1', url: WEATHER_RELAYS[0], parser: parseRelayWeather },
+      { name: '中継2', url: WEATHER_RELAYS[1], parser: parseRelayWeather },
+      { name: '直接', url: WEATHER_URL, parser: parseOpenMeteoWeather }
     ];
-    var idx = 0;
+    var slowSources = [
+      { name: 'JMA', url: WEATHER_JMA_URL, parser: parseJmaWeather },
+      { name: 'wttr', url: WEATHER_WTTR_URL, parser: parseWttrWeather }
+    ];
+    var allAttempts = [];
 
     function formatAttempts() {
       var parts = [];
       var i;
-      for (i = 0; i < attempts.length; i++) {
-        parts.push(attempts[i].name + ':' + weatherErrorText(attempts[i].err));
+      for (i = 0; i < allAttempts.length; i++) {
+        parts.push(allAttempts[i].name + ':' + weatherErrorText(allAttempts[i].err));
       }
       return parts.join(' / ');
     }
@@ -714,31 +807,27 @@
       }
     }
 
-    function tryNext() {
-      var src;
-      var weather;
-      if (idx >= sources.length) {
-        finishFail();
+    raceWeather(fastSources, 5000, function (err, weather, attempts) {
+      var i;
+      for (i = 0; i < attempts.length; i++) {
+        if (attempts[i]) { allAttempts.push(attempts[i]); }
+      }
+      if (weather) {
+        applyWeatherObject(weather);
         return;
       }
-      src = sources[idx];
-      idx += 1;
-      requestWeatherJson(src.url, 8000, function (err, data) {
-        var parsed = null;
-        if (!err && data) {
-          parsed = src.parser(data);
-          if (parsed) {
-            applyWeatherObject(parsed);
-            return;
-          }
-          err = { kind: 'schema', status: 0 };
+      raceWeather(slowSources, 5000, function (err2, weather2, attempts2) {
+        var j;
+        for (j = 0; j < attempts2.length; j++) {
+          if (attempts2[j]) { allAttempts.push(attempts2[j]); }
         }
-        attempts.push({ name: src.name, err: err });
-        tryNext();
+        if (weather2) {
+          applyWeatherObject(weather2);
+          return;
+        }
+        finishFail();
       });
-    }
-
-    tryNext();
+    });
   }
 
   function weatherReply() {
@@ -845,6 +934,450 @@
   /* Free AI relay endpoint (Cloudflare Worker: Workers AI free, no API key needed).
      The relay is deployed at work/dtab-gemini-proxy (uses Cloudflare Workers AI). */
   var FREE_AI_URL = 'https://dtab-gemini-proxy.hato-admin2026.workers.dev/api/chat';
+  var FREE_AI_MUSIC_URL = 'https://dtab-gemini-proxy.hato-admin2026.workers.dev/api/music-query';
+
+  /* ---- 曲検索の正規化・一致判定（カタカナ→英語タイトル対応・誤爆防止） ----
+     - カタカナだけの表記（音声入力で「マイボイスマイライフ」になりがち）を、
+       よく使う語の辞書で英語に直して再検索する。辞書に無い語は AI 中継で補う。
+     - 検索結果は必ずクエリとの一致度で採点し、しきい値未満は捨てる。
+       一致する曲が無ければ別の曲を流さず「見つからなかった」と返す。 */
+  var MUSIC_MATCH_MIN = 0.74;
+
+  var KATA_EN_WORDS = {
+    'アイ': 'i',     'アイス': 'ice',     'アイドル': 'idol',     'アイリッシュ': 'eilish',
+    'アウェイ': 'away',     'アウト': 'out',     'アウトサイド': 'outside',     'アグリー': 'ugly',
+    'アゲイン': 'again',     'アス': 'us',     'アズ': 'as',     'アット': 'at',
+    'アップ': 'up',     'アップタウン': 'uptown',     'アデル': 'adele',     'アバウト': 'about',
+    'アム': 'am',     'アラウンド': 'around',     'アリアナ': 'ariana',     'アンダー': 'under',
+    'アンド': 'and',     'アー': 'are',     'イェー': 'yeah',     'イエス': 'yes',
+    'イエスタデイ': 'yesterday',     'イエロー': 'yellow',     'イズ': 'is',     'イッツ': 'its',
+    'イット': 'it',     'イフ': 'if',     'イブニング': 'evening',     'イン': 'in',
+    'インサイド': 'inside',     'インサニティ': 'insanity',     'イントゥ': 'into',     'イージー': 'easy',
+    'ウィズ': 'with',     'ウィッシュ': 'wish',     'ウィル': 'will',     'ウィンター': 'winter',
+    'ウィンド': 'wind',     'ウィー': 'we',     'ウィーク': 'weak',     'ウィークンド': 'weeknd',
+    'ウェイ': 'way',     'ウェイク': 'wake',     'ウェスト': 'west',     'ウェディング': 'wedding',
+    'ウォナ': 'wanna',     'ウォント': 'want',     'ウォントユー': 'want you',     'ウォーム': 'warm',
+    'エイト': 'eight',     'エイミー': 'amy',     'エクスキューズ': 'excuse',     'エターナル': 'eternal',
+    'エド': 'ed',     'エニシング': 'anything',     'エニワン': 'anyone',     'エブリシング': 'everything',
+    'エブリデイ': 'everyday',     'エブリワン': 'everyone',     'エミネム': 'eminem',     'エンジェル': 'angel',
+    'エンジェルス': 'angels',     'エンド': 'end',     'オア': 'or',     'オアシス': 'oasis',
+    'オフ': 'off',     'オブ': 'of',     'オレンジ': 'orange',     'オン': 'on',
+    'オンリー': 'only',     'オーケー': 'ok',     'オーシャン': 'ocean',     'オータム': 'autumn',
+    'オーバー': 'over',     'オーライ': 'alright',     'オール': 'all',     'オールウェイズ': 'always',
+    'オールド': 'old',     'カニエ': 'kanye',     'カベロ': 'cabello',     'カミラ': 'camila',
+    'カム': 'come',     'カリフォルニア': 'california',     'ガガ': 'gaga',     'ガナ': 'gonna',
+    'ガーデン': 'garden',     'ガール': 'girl',     'ガールフレンド': 'girlfriend',     'キャット': 'cat',
+    'キャンディ': 'candy',     'キャンディー': 'candy',     'キャント': 'cant',     'キング': 'king',
+    'ギブ': 'give',     'ギブミー': 'give me',     'クイーン': 'queen',     'クライ': 'cry',
+    'クラウド': 'cloud',     'クラシック': 'classic',     'クリスマス': 'christmas',     'クレイジー': 'crazy',
+    'クール': 'cool',     'グッド': 'good',     'グッバイ': 'goodbye',     'グランデ': 'grande',
+    'グリーン': 'green',     'ケイティ': 'katy',     'ゲーム': 'game',     'コズ': 'cause',
+    'コーヒー': 'coffee',     'コールド': 'cold',     'コールドプレイ': 'coldplay',     'ゴッド': 'god',
+    'ゴメス': 'gomez',     'ゴー': 'go',     'ゴースト': 'ghost',     'ゴールド': 'gold',
+    'サイド': 'side',     'サイレント': 'silent',     'サウンド': 'sound',     'サマー': 'summer',
+    'サム': 'sam',     'サムシング': 'something',     'サムタイムズ': 'sometimes',     'サムワン': 'someone',
+    'サン': 'sun',     'サンキュー': 'thank you',     'サンクス': 'thanks',     'サンシャイン': 'sunshine',
+    'サンダー': 'thunder',     'サード': 'third',     'ザット': 'that',     'シェイプ': 'shape',
+    'シスター': 'sister',     'シックス': 'six',     'シティ': 'city',     'シャイ': 'shy',
+    'シャイニング': 'shining',     'シャイニー': 'shiny',     'シャドウ': 'shadow',     'シュガー': 'sugar',
+    'ショウミー': 'show me',     'ショー': 'show',     'ショート': 'short',     'ショーン': 'shawn',
+    'シルバー': 'silver',     'シンガー': 'singer',     'シンプル': 'simple',     'シー': 'sea',
+    'シークレット': 'secret',     'シーラン': 'sheeran',     'ジェントルマン': 'gentleman',     'ジャクソン': 'jackson',
+    'ジャスティン': 'justin',     'ジャスト': 'just',     'ジャズ': 'jazz',     'ジュード': 'jude',
+    'ジーン': 'jean',     'スイート': 'sweet',     'スウィフト': 'swift',     'スカイ': 'sky',
+    'スタイルズ': 'styles',     'スター': 'star',     'スタート': 'start',     'スターライト': 'starlight',
+    'ステイ': 'stay',     'ステイウィズミー': 'stay with me',     'ステージ': 'stage',     'ストリート': 'street',
+    'ストロング': 'strong',     'ストーム': 'storm',     'ストーリー': 'story',     'スノー': 'snow',
+    'スプリング': 'spring',     'スペシャル': 'special',     'スマイル': 'smile',     'スミス': 'smith',
+    'スモール': 'small',     'スリー': 'three',     'スロー': 'slow',     'セカンド': 'second',
+    'セクシー': 'sexy',     'セブン': 'seven',     'セレーナ': 'selena',     'センター': 'center',
+    'ゼア': 'there',     'ゼイ': 'they',     'ゼイン': 'zayn',     'ゼム': 'them',
+    'ソウル': 'soul',     'ソフト': 'soft',     'ソング': 'song',     'ソー': 'so',
+    'ソーリー': 'sorry',     'タイム': 'time',     'タイムズ': 'times',     'タウン': 'town',
+    'ダウン': 'down',     'ダウンタウン': 'downtown',     'ダディ': 'daddy',     'ダンス': 'dance',
+    'ダーク': 'dark',     'ダーリン': 'darling',     'チャーリー': 'charlie',     'チョコレート': 'chocolate',
+    'ツリー': 'tree',     'ツー': 'two',     'ティアーズ': 'tears',     'ティー': 'tea',
+    'テイク': 'take',     'テイクミー': 'take me',     'テイト': 'tate',     'テイラー': 'taylor',
+    'テル': 'tell',     'テルミー': 'tell me',     'テン': 'ten',     'ディス': 'this',
+    'ディーパー': 'deeper',     'デイ': 'day',     'デスパシート': 'despacito',     'デビル': 'devil',
+    'デュア': 'dua',     'トゥ': 'to',     'トゥゲザー': 'together',     'トゥデイ': 'today',
+    'トゥナイト': 'tonight',     'トゥモロー': 'tomorrow',     'トウキョウ': 'tokyo',     'トップ': 'top',
+    'トーキョー': 'tokyo',     'ドリーミング': 'dreaming',     'ドリーム': 'dream',     'ドリームス': 'dreams',
+    'ドレイク': 'drake',     'ドント': 'dont',     'ドージャ': 'doja',     'ナイト': 'night',
+    'ナイン': 'nine',     'ナッシング': 'nothing',     'ニュー': 'new',     'ニューヨーク': 'new york',
+    'ニルヴァーナ': 'nirvana',     'ニード': 'need',     'ニードユー': 'need you',     'ネクスト': 'next',
+    'ネバー': 'never',     'ノイズ': 'noise',     'ノット': 'not',     'ノー': 'no',
+    'ハイ': 'high',     'ハイヤー': 'higher',     'ハウ': 'how',     'ハッピー': 'happy',
+    'ハニー': 'honey',     'ハリー': 'harry',     'ハロウィン': 'halloween',     'ハロー': 'hello',
+    'ハワイ': 'hawaii',     'ハート': 'heart',     'ハード': 'hard',     'ハーモニー': 'harmony',
+    'バイ': 'by',     'バイバイ': 'bye bye',     'バック': 'back',     'バット': 'but',
+    'バッド': 'bad',     'バラード': 'ballad',     'バレンタイン': 'valentine',     'バンド': 'band',
+    'バースデー': 'birthday',     'パパ': 'papa',     'パラダイス': 'paradise',     'パリ': 'paris',
+    'パーク': 'park',     'パーティ': 'party',     'パーティー': 'party',     'パーフェクト': 'perfect',
+    'パープル': 'purple',     'ヒア': 'here',     'ヒップホップ': 'hip hop',     'ヒロイン': 'heroine',
+    'ヒー': 'he',     'ヒーロー': 'hero',     'ビコーズ': 'because',     'ビター': 'bitter',
+    'ビッグ': 'big',     'ビューティ': 'beauty',     'ビューティフル': 'beautiful',     'ビューティー': 'beauty',
+    'ビヨンセ': 'beyonce',     'ビリー': 'billie',     'ビリーアイリッシュ': 'billie eilish',     'ビー': 'be',
+    'ビーチ': 'beach',     'ビート': 'beat',     'ビートルズ': 'beatles',     'ビーバー': 'bieber',
+    'ビール': 'beer',     'ピンク': 'pink',     'ピース': 'peace',     'ファイア': 'fire',
+    'ファイブ': 'five',     'ファスト': 'fast',     'ファミリー': 'family',     'ファンク': 'funk',
+    'ファンタジー': 'fantasy',     'ファースト': 'first',     'フィーリング': 'feeling',     'フィール': 'feel',
+    'フィールズ': 'feels',     'フォー': 'four',     'フォーエバー': 'forever',     'フライ': 'fly',
+    'フライト': 'flight',     'フラワー': 'flower',     'フリー': 'free',     'フレイム': 'flame',
+    'フレンズ': 'friends',     'フレンド': 'friend',     'フロム': 'from',     'フロント': 'front',
+    'フー': 'who',     'フール': 'fool',     'フールズ': 'fools',     'ブライト': 'bright',
+    'ブライトサイド': 'brightside',     'ブラザー': 'brother',     'ブラック': 'black',     'ブルー': 'blue',
+    'ブルース': 'blues',     'ブルーノ': 'bruno',     'プリティー': 'pretty',     'プリテンダー': 'pretender',
+    'プリンス': 'prince',     'プリンセス': 'princess',     'プリーズ': 'please',     'プレイ': 'play',
+    'プレイヤー': 'player',     'プース': 'puth',     'ヘイ': 'hey',     'ヘブン': 'heaven',
+    'ベイビー': 'baby',     'ベスト': 'best',     'ペイフォン': 'payphone',     'ペリー': 'perry',
+    'ホエア': 'where',     'ホエン': 'when',     'ホット': 'hot',     'ホワイ': 'why',
+    'ホワイト': 'white',     'ホワット': 'what',     'ホープ': 'hope',     'ホーム': 'home',
+    'ボイス': 'voice',     'ボトム': 'bottom',     'ボーイ': 'boy',     'ボーイフレンド': 'boyfriend',
+    'ポア': 'poor',     'ポスト': 'post',     'ポップ': 'pop',     'マイ': 'my',
+    'マイアミ': 'miami',     'マイケル': 'michael',     'マウンテン': 'mountain',     'マクレー': 'mcrae',
+    'マジック': 'magic',     'マドンナ': 'madonna',     'ママ': 'mama',     'マミー': 'mommy',
+    'マルーン': 'maroon',     'マローン': 'malone',     'マーズ': 'mars',     'ミスター': 'mister',
+    'ミステリー': 'mystery',     'ミセス': 'mrs',     'ミュージック': 'music',     'ミラクル': 'miracle',
+    'ミー': 'me',     'ムービー': 'movie',     'ムーン': 'moon',     'メタリカ': 'metallica',
+    'メモリー': 'memory',     'メモリーズ': 'memories',     'メロウ': 'mellow',     'メロディ': 'melody',
+    'メロディー': 'melody',     'メンデス': 'mendes',     'モア': 'more',     'モンスター': 'monster',
+    'モーニング': 'morning',     'ヤング': 'young',     'ユア': 'your',     'ユー': 'you',
+    'ユーアー': 'you are',     'ライク': 'like',     'ライト': 'light',     'ライフ': 'life',
+    'ラウド': 'loud',     'ラスト': 'last',     'ラッキー': 'lucky',     'ラブ': 'love',
+    'ラブソング': 'love song',     'ラブリー': 'lovely',     'ララ': 'la la',     'ラヴ': 'love',
+    'ラヴァー': 'lover',     'リアーナ': 'rihanna',     'リズム': 'rhythm',     'リッチ': 'rich',
+    'リトル': 'little',     'リバー': 'river',     'リパ': 'lipa',     'リーフ': 'leaf',
+    'レイン': 'rain',     'レインボー': 'rainbow',     'レット': 'let',     'レッド': 'red',
+    'レディ': 'lady',     'レディオヘッド': 'radiohead',     'レディー': 'lady',     'レモン': 'lemon',
+    'ロウ': 'low',     'ロサンゼルス': 'los angeles',     'ロック': 'rock',     'ロックンロール': 'rock n roll',
+    'ロング': 'long',     'ロンドン': 'london',     'ロンリー': 'lonely',     'ローズ': 'rose',
+    'ロード': 'road',     'ワイルド': 'wild',     'ワイン': 'wine',     'ワインハウス': 'winehouse',
+    'ワン': 'one',     'ワンダー': 'wonder',     'ワールド': 'world'
+  };
+
+  var MUSIC_STOP_WORDS = {
+    'の': 1, 'を': 1, 'は': 1, 'が': 1, 'に': 1, 'で': 1, 'と': 1, 'て': 1, 'も': 1, 'や': 1,
+    'ね': 1, 'よ': 1, 'か': 1, 'って': 1, 'っていう': 1, 'という': 1,
+    '曲': 1, '音楽': 1, 'ミュージック': 1, '歌': 1, 'うた': 1, 'かけて': 1, '流して': 1,
+    '聴いて': 1, '聞いて': 1, '再生': 1, 'おすすめ': 1, 'オススメ': 1, 'a': 1, 'an': 1, 'the': 1
+  };
+
+  var MUSIC_VARIANT_RE = /\b(acoustic|live|cover|remix|instrumental|karaoke|off\s*vocal|sped\s*up|slowed|nightcore|remaster|remastered|demo|version|ver\.?|loop|8d|piano|orchestra|music\s*box)\b|オルゴール|カラオケ|歌ってみた|弾き語り|ライブ|ライヴ|アコースティック|リミックス|カバー|インスト|オルガン|ピアノ|演奏|伴奏|first\s*take/i;
+
+  var SIMPLIFIED_FOLD = {
+    '師': '师', '恵': '惠', '澤': '泽', '樹': '树', '蓮': '莲', '東': '东', '濱': '滨', '邊': '边',
+    '廣': '广', '龍': '龙', '戀': '恋', '樂': '乐', '學': '学', '國': '国', '會': '会', '櫻': '樱',
+    '島': '岛', '橋': '桥', '鐵': '铁', '電': '电', '風': '风', '雲': '云', '夢': '梦', '聲': '声',
+    '聽': '听', '涙': '泪', '顏': '颜', '顔': '颜', '氣': '气', '來': '来', '團': '团'
+  };
+
+  function normalizeNfc(value) {
+    var s = String(value === null || typeof value === 'undefined' ? '' : value);
+    if (typeof s.normalize === 'function') {
+      try { return s.normalize('NFC'); } catch (e) { return s; }
+    }
+    return s;
+  }
+
+  function foldSimplified(text) {
+    return String(text || '').replace(/[師恵澤樹蓮東濱邊廣龍戀樂學國會櫻島橋鐵電風雲夢聲聽涙顏顔氣來團]/g, function (ch) {
+      return SIMPLIFIED_FOLD[ch] || ch;
+    });
+  }
+
+  function halfWidthText(value) {
+    var text = normalizeNfc(value);
+    text = text.replace(/[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]/g, function (ch) {
+      return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0);
+    });
+    return text;
+  }
+
+  function isJapaneseToken(tk) {
+    return /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(tk) && !/[0-9a-z]/.test(tk);
+  }
+
+  function compactMatch(value) {
+    var s = halfWidthText(value).toLowerCase();
+    s = s.replace(/[\u2019'`\u00b4]/g, '');
+    s = foldSimplified(s);
+    s = s.replace(/[^0-9a-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g, '');
+    return s;
+  }
+
+  function splitQueryTokens(text) {
+    var s = halfWidthText(text).toLowerCase();
+    var raw;
+    var out = [];
+    var i;
+    var k;
+    var tok;
+    var parts;
+    s = s.replace(/[\u2019'`\u00b4]/g, '');
+    s = s.replace(/[^0-9a-z\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]+/g, ' ');
+    raw = s.split(' ');
+    function push(t) {
+      if (!t) { return; }
+      if (Object.prototype.hasOwnProperty.call(MUSIC_STOP_WORDS, t)) { return; }
+      if (out.indexOf(t) === -1) { out.push(t); }
+    }
+    for (i = 0; i < raw.length; i++) {
+      tok = raw[i];
+      if (!tok) { continue; }
+      if (tok.indexOf('の') > 0 && tok.indexOf('の') < tok.length - 1) {
+        parts = tok.split('の');
+        for (k = 0; k < parts.length; k++) { push(parts[k]); }
+      } else {
+        push(tok);
+      }
+    }
+    return out;
+  }
+
+  function lookupKataWord(piece) {
+    var alt;
+    if (Object.prototype.hasOwnProperty.call(KATA_EN_WORDS, piece)) { return KATA_EN_WORDS[piece]; }
+    alt = piece.replace(/ヴ/g, 'ブ');
+    if (alt !== piece && Object.prototype.hasOwnProperty.call(KATA_EN_WORDS, alt)) { return KATA_EN_WORDS[alt]; }
+    if (piece.length > 2 && piece.slice(-1) === 'ー') {
+      alt = piece.slice(0, -1);
+      if (Object.prototype.hasOwnProperty.call(KATA_EN_WORDS, alt)) { return KATA_EN_WORDS[alt]; }
+      alt = alt.replace(/ヴ/g, 'ブ');
+      if (Object.prototype.hasOwnProperty.call(KATA_EN_WORDS, alt)) { return KATA_EN_WORDS[alt]; }
+    }
+    return '';
+  }
+
+  function katakanaRunToEnglish(run) {
+    var out = [];
+    var buf = '';
+    var i = 0;
+    var maxLen = 10;
+    var len;
+    var piece;
+    var en;
+    var matched = 0;
+    while (i < run.length) {
+      en = '';
+      for (len = Math.min(maxLen, run.length - i); len >= 1; len--) {
+        piece = run.substr(i, len);
+        en = lookupKataWord(piece);
+        if (en) { break; }
+      }
+      if (en) {
+        if (buf) { out.push(buf); buf = ''; }
+        out.push(en);
+        i += piece.length;
+        matched += 1;
+      } else {
+        buf += run.charAt(i);
+        i += 1;
+      }
+    }
+    if (buf) { out.push(buf); }
+    return { text: trim(out.join(' ').replace(/\s+/g, ' ')), matched: matched > 0 };
+  }
+
+  /* クエリ中のカタカナのかたまりを英語に直す。
+     full: クエリ全体（カタカナ部分だけ置換） / kanaOnly: カタカナ部分だけの英語 */
+  function expandKanaInQuery(q) {
+    var text = halfWidthText(q);
+    var re = /[\u30a0-\u30ff\u30fc]+/g;
+    var fullParts = [];
+    var kanaParts = [];
+    var last = 0;
+    var any = false;
+    var m;
+    var seg;
+    while ((m = re.exec(text)) !== null) {
+      fullParts.push(text.slice(last, m.index));
+      seg = katakanaRunToEnglish(m[0]);
+      if (seg.matched) {
+        any = true;
+        fullParts.push(' ' + seg.text + ' ');
+        kanaParts.push(seg.text);
+      } else {
+        fullParts.push(m[0]);
+      }
+      last = m.index + m[0].length;
+    }
+    fullParts.push(text.slice(last));
+    if (!any) { return null; }
+    return {
+      full: trim(fullParts.join('').replace(/\s+/g, ' ')),
+      kanaOnly: trim(kanaParts.join(' '))
+    };
+  }
+
+  function buildMusicQueryForms(q) {
+    var forms = [];
+    var seen = {};
+    var exp;
+    function add(text, kind) {
+      var tokens = splitQueryTokens(text);
+      var key;
+      if (!tokens.length) { return; }
+      key = tokens.join(' ');
+      if (seen[key]) { return; }
+      seen[key] = true;
+      forms.push({ text: String(text), kind: kind, tokens: tokens });
+    }
+    add(q, 'original');
+    exp = expandKanaInQuery(q);
+    if (exp) {
+      if (compactMatch(exp.full) !== compactMatch(q)) { add(exp.full, 'english'); }
+      if (exp.kanaOnly && compactMatch(exp.kanaOnly) !== compactMatch(exp.full)) { add(exp.kanaOnly, 'kana'); }
+    }
+    return forms;
+  }
+
+  function hasKatakana(text) {
+    return /[\u30a0-\u30ff]/.test(String(text || ''));
+  }
+
+  function scoreTrackRelevance(forms, queryTextLower, track) {
+    var titleTokens = splitQueryTokens(track.title || '');
+    var titleKeys = [];
+    var titleN = compactMatch(track.title || '');
+    var artistN = compactMatch(track.artist || '');
+    var albumN = compactMatch(track.album || '');
+    var best = 0;
+    var i;
+    var j;
+    var k;
+    var f;
+    var hit;
+    var tk;
+    var base;
+    var formCompact;
+    var jpMissing;
+    for (k = 0; k < titleTokens.length; k++) { titleKeys.push(compactMatch(titleTokens[k])); }
+    for (i = 0; i < forms.length; i++) {
+      f = forms[i];
+      if (!f.tokens.length) { continue; }
+      hit = 0;
+      jpMissing = false;
+      formCompact = compactMatch(f.text);
+      for (j = 0; j < f.tokens.length; j++) {
+        tk = compactMatch(f.tokens[j]);
+        if (!tk) { continue; }
+        if (titleKeys.indexOf(tk) !== -1) {
+          hit += 1;
+        } else if (formCompact.length >= 3 && titleN === formCompact) {
+          hit += 1;
+        } else if (!/[0-9a-z]/.test(tk) && tk.length >= 2 && titleN.indexOf(tk) !== -1) {
+          /* 日本語は分かち書きされないので部分一致は弱めに数える（「レモン」が「レモンパイ」に当たるのを防ぐ） */
+          hit += 0.65;
+        } else if (artistN.indexOf(tk) !== -1) {
+          hit += 1;
+        } else if (tk.length >= 3 && albumN.indexOf(tk) !== -1 && !isJapaneseToken(tk)) {
+          hit += 0.1;
+        } else if (isJapaneseToken(tk)) {
+          /* 曲名・アーティストに日本語の語が1つも無い＝別の曲（例:「安室奈美恵」で他人の曲は拾わない） */
+          jpMissing = true;
+        }
+      }
+      if (jpMissing) { continue; }
+      base = hit / f.tokens.length;
+      if (base > best) { best = base; }
+    }
+    if (best <= 0) { return 0; }
+    if (MUSIC_VARIANT_RE.test(String(track.title || '') + ' ' + String(track.album || '')) && !MUSIC_VARIANT_RE.test(queryTextLower)) {
+      best = best * 0.5;
+    }
+    return best;
+  }
+
+  function titleWordCount(track) {
+    return splitQueryTokens(track.title || '').length;
+  }
+
+  function cleanAiQuery(text) {
+    var t = trim(String(text === null || typeof text === 'undefined' ? '' : text).split(/[\r\n]/)[0]);
+    var arrow;
+    t = t.replace(/^[「『"'`]+|[」』"'`]+$/g, '');
+    arrow = t.lastIndexOf('→');
+    if (arrow !== -1) { t = t.slice(arrow + 1); }
+    arrow = t.lastIndexOf('->');
+    if (arrow !== -1) { t = t.slice(arrow + 2); }
+    t = t.replace(/^[「『"'`]+|[」』"'`]+$/g, '');
+    t = trim(t.replace(/\s+/g, ' '));
+    if (!t || t.length > 60) { return ''; }
+    if (/(です|ます|英語|変換|直して|直す|入力|出力|検索語|回答)/.test(t)) { return ''; }
+    if (!/[A-Za-z]{2,}/.test(t)) { return ''; }
+    return t;
+  }
+
+  /* フル尺URLの短時間キャッシュ（同じ曲を次に流すときは /api/music/full を待たない） */
+  var FULL_CACHE_KEY = 'dtabDeskAi.fullUrlCache';
+  var FULL_CACHE_TTL_MS = 3 * 60 * 60 * 1000;
+
+  function fullCacheId(track) {
+    return compactMatch(track.artist || '') + '|' + compactMatch(track.title || '') + '|' + String(Math.round((track.durationMs || 0) / 1000));
+  }
+
+  function fullCacheLoad() {
+    var raw = storageGet(FULL_CACHE_KEY);
+    var data;
+    if (!raw) { return {}; }
+    try { data = JSON.parse(raw); } catch (e) { return {}; }
+    if (!data || typeof data !== 'object') { return {}; }
+    return data;
+  }
+
+  function fullCacheGet(track) {
+    var data = fullCacheLoad();
+    var hit = data[fullCacheId(track)];
+    if (hit && hit.url && (Date.now() - (hit.at || 0)) < FULL_CACHE_TTL_MS) {
+      return String(hit.url);
+    }
+    return '';
+  }
+
+  function fullCacheSet(track, url) {
+    var data = fullCacheLoad();
+    var id = fullCacheId(track);
+    var keys = [];
+    var k;
+    data[id] = { url: String(url), at: Date.now() };
+    for (k in data) {
+      if (Object.prototype.hasOwnProperty.call(data, k)) { keys.push(k); }
+    }
+    if (keys.length > 40) {
+      keys.sort(function (a, b) { return (data[a].at || 0) - (data[b].at || 0); });
+      for (k = 0; k < keys.length - 40; k++) { delete data[keys[k]]; }
+    }
+    storageSet(FULL_CACHE_KEY, JSON.stringify(data));
+  }
+
+  function fullCacheRemove(track) {
+    var data = fullCacheLoad();
+    var id = fullCacheId(track);
+    if (Object.prototype.hasOwnProperty.call(data, id)) {
+      delete data[id];
+      storageSet(FULL_CACHE_KEY, JSON.stringify(data));
+    }
+  }
+
+  /* Render の無料サーバーは15分無通信で眠る（復帰に約50秒）。開いている間は
+     9分おきに起こしておき、曲を頼んだ瞬間に待たされないようにする。 */
+  function pingServerQuietly(url) {
+    var xhr;
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open('GET', url, true);
+      try { xhr.timeout = 20000; } catch (e1) {}
+      xhr.send();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function warmServers() {
+    pingServerQuietly(MEDIA_API_BASE + '/api/health');
+    pingServerQuietly(MUSIC_API_BASE + '/api/health');
+  }
 
   var webAudio = {
     el: null,
@@ -993,31 +1526,32 @@
     return out;
   }
 
-  function searchMusic(query, callback) {
-    var q = trim(query);
-    var sources;
-    var idx = 0;
-
-    if (!q) {
-      callback({ message: 'empty' }, []);
-      return;
-    }
-    sources = [
-      MUSIC_API_BASE + '/api/music/search?q=' + encodeURIComponent(q),
-      MEDIA_API_BASE + '/api/music/search?q=' + encodeURIComponent(q),
-      ITUNES_SEARCH_URL + '?term=' + encodeURIComponent(q) + '&country=jp&entity=song&limit=25'
-    ];
-
-    function tryNext(lastErr) {
-      var url;
-      var tracks;
-      if (idx >= sources.length) {
-        callback(lastErr || { message: 'empty' }, []);
+  function fetchItunesTracks(term, timeoutMs, callback) {
+    var url = ITUNES_SEARCH_URL + '?term=' + encodeURIComponent(term) + '&country=jp&entity=song&limit=25';
+    xhrGetJson(url, timeoutMs || 5000, function (err, data) {
+      if (err || !data) {
+        callback(err || { message: 'empty' }, []);
         return;
       }
-      url = sources[idx];
+      callback(null, parseMusicTracks(data));
+    });
+  }
+
+  function fetchMokoriSearch(query, callback) {
+    var q = trim(query);
+    var hosts = [MUSIC_API_BASE, MEDIA_API_BASE];
+    var idx = 0;
+    if (!q) { callback({ message: 'empty' }, []); return; }
+    function tryNext(lastErr) {
+      var url;
+      if (idx >= hosts.length) {
+        callback(lastErr || { message: 'no-results' }, []);
+        return;
+      }
+      url = hosts[idx] + '/api/music/search?q=' + encodeURIComponent(q);
       idx += 1;
       xhrGetJson(url, 9000, function (err, data) {
+        var tracks;
         if (err || !data) {
           tryNext(err);
           return;
@@ -1031,6 +1565,245 @@
       });
     }
     tryNext(null);
+  }
+
+  function rankTracks(tracks, forms, queryTextLower, limit) {
+    var scored = [];
+    var out = [];
+    var i;
+    var t;
+    var s;
+    var max = limit || 20;
+    if (!tracks || !tracks.length) { return out; }
+    for (i = 0; i < tracks.length; i++) {
+      t = tracks[i];
+      if (!t) { continue; }
+      s = scoreTrackRelevance(forms, queryTextLower, t);
+      if (s >= MUSIC_MATCH_MIN) {
+        scored.push({ track: t, score: s, idx: i });
+      }
+    }
+    scored.sort(function (a, b) {
+      if (Math.abs(b.score - a.score) > 0.001) { return b.score - a.score; }
+      var ae = titleWordCount(a.track);
+      var be = titleWordCount(b.track);
+      if (ae !== be) { return ae - be; }
+      return a.idx - b.idx;
+    });
+    for (i = 0; i < scored.length && out.length < max; i++) {
+      out.push(scored[i].track);
+    }
+    return out;
+  }
+
+  function searchItunesTerms(terms, forms, queryTextLower, callback) {
+    var results = [];
+    var doneCount = 0;
+    var total = terms.length;
+    var i;
+    if (!total) {
+      callback({ message: 'empty' }, []);
+      return;
+    }
+    function onOne(termIndex, err, tracks) {
+      results[termIndex] = tracks || [];
+      doneCount += 1;
+      if (doneCount < total) { return; }
+      var pool = [];
+      var seen = {};
+      var ti;
+      var k;
+      var tr;
+      var key;
+      var scored = [];
+      var sc;
+      var out = [];
+      for (ti = 0; ti < total; ti++) {
+        for (k = 0; k < results[ti].length; k++) {
+          tr = results[ti][k];
+          key = compactMatch(tr.artist) + '|' + compactMatch(tr.title);
+          if (seen[key]) { continue; }
+          seen[key] = true;
+          pool.push({ track: tr, prio: ti, idx: k });
+        }
+      }
+      for (k = 0; k < pool.length; k++) {
+        sc = scoreTrackRelevance(forms, queryTextLower, pool[k].track);
+        if (sc >= MUSIC_MATCH_MIN) {
+          scored.push({ track: pool[k].track, score: sc, prio: pool[k].prio, idx: pool[k].idx });
+        }
+      }
+      scored.sort(function (a, b) {
+        if (Math.abs(b.score - a.score) > 0.001) { return b.score - a.score; }
+        if (a.prio !== b.prio) { return a.prio - b.prio; }
+        var ae = titleWordCount(a.track);
+        var be = titleWordCount(b.track);
+        if (ae !== be) { return ae - be; }
+        return a.idx - b.idx;
+      });
+      for (k = 0; k < scored.length && out.length < 20; k++) {
+        out.push(scored[k].track);
+      }
+      if (out.length) {
+        callback(null, out);
+      } else {
+        callback({ message: 'no-match' }, []);
+      }
+    }
+    for (i = 0; i < total; i++) {
+      (function (termIndex, term) {
+        fetchItunesTracks(term, 5000, function (err, tracks) {
+          onOne(termIndex, err, tracks);
+        });
+      })(i, terms[i]);
+    }
+  }
+
+  function requestMusicQueryAI(query, callback) {
+    var url = FREE_AI_MUSIC_URL;
+    var xhr;
+    var guard = null;
+    var finished = false;
+
+    function finish(term) {
+      if (finished) { return; }
+      finished = true;
+      if (guard) { clearTimeout(guard); guard = null; }
+      callback(term || '');
+    }
+
+    if (!url) { finish(''); return; }
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open('POST', url, true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+    } catch (e) {
+      finish('');
+      return;
+    }
+    try { xhr.timeout = 5500; } catch (e1) {}
+    xhr.onreadystatechange = function () {
+      var data = null;
+      var term = '';
+      if (xhr.readyState !== 4) { return; }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try { data = JSON.parse(xhr.responseText); } catch (e2) { data = null; }
+        if (data) {
+          term = cleanAiQuery(data.query || data.reply || '');
+          if (term && compactMatch(term) !== compactMatch(query)) {
+            finish(term);
+            return;
+          }
+        }
+      }
+      finish('');
+    };
+    xhr.onerror = function () { finish(''); };
+    xhr.ontimeout = function () { finish(''); };
+    guard = setTimeout(function () { finish(''); }, 6500);
+    try {
+      xhr.send(JSON.stringify({ query: query }));
+    } catch (e3) {
+      finish('');
+    }
+  }
+
+  /* 検索の流れ:
+     1) 元の語＋カタカナ→英語の辞書展開（例: マイボイスマイライフ→my voice my life）で
+        iTunes Search API を直接並列に叩く（約0.3秒・CORS対応）。
+     2) 一致する曲が無ければ mokori の検索（安室奈美恵などiTunesに無い曲のサーバー音源）と
+        AI によるカタカナ→英語の補正を並行で試す。
+     3) どの結果もクエリとの一致度がしきい値未満なら採用しない（別の曲を流さない）。 */
+  function smartSearchMusic(query, callback) {
+    var q = trim(query);
+    var forms;
+    var baseTerms = [];
+    var i;
+    var f;
+    var queryTextLower;
+
+    if (!q) {
+      callback({ message: 'empty' }, [], {});
+      return;
+    }
+    forms = buildMusicQueryForms(q);
+    if (!forms.length) {
+      callback({ message: 'no-query' }, [], {});
+      return;
+    }
+    baseTerms.push(q);
+    for (i = 0; i < forms.length; i++) {
+      f = forms[i];
+      if (f.kind !== 'original' && baseTerms.indexOf(f.text) === -1) {
+        baseTerms.push(f.text);
+      }
+    }
+    if (baseTerms.length > 3) { baseTerms = baseTerms.slice(0, 3); }
+    queryTextLower = (q + ' ' + baseTerms.join(' ')).toLowerCase();
+
+    function done(err, tracks, meta) {
+      callback(err, tracks || [], meta || {});
+    }
+
+    searchItunesTerms(baseTerms, forms, queryTextLower, function (err1, matched1) {
+      if (matched1 && matched1.length) {
+        done(null, matched1, { usedTerm: baseTerms[0], source: 'itunes' });
+        return;
+      }
+
+      var settled = false;
+      var pending = 0;
+
+      function settle(err, tracks, meta) {
+        if (settled) { return; }
+        if (tracks && tracks.length) {
+          settled = true;
+          done(null, tracks, meta);
+          return;
+        }
+        pending -= 1;
+        if (pending <= 0) {
+          settled = true;
+          done({ message: 'no-results' }, [], {});
+        }
+      }
+
+      /* mokori の検索（iTunesに出ない配信停止曲などのサーバー音源） */
+      pending += 1;
+      fetchMokoriSearch(q, function (err2, tracks2) {
+        if (settled) { return; }
+        settle(null, rankTracks(tracks2, forms, queryTextLower), { usedTerm: q, source: 'mokori' });
+      });
+
+      /* カタカナが残っていて iTunes でも mokori でも当たらないときだけ AI 補正へ */
+      if (hasKatakana(q) && FREE_AI_MUSIC_URL) {
+        pending += 1;
+        requestMusicQueryAI(q, function (aiTerm) {
+          if (settled) { return; }
+          if (!aiTerm) {
+            settle({ message: 'no-ai' }, [], {});
+            return;
+          }
+          var aiForms = forms.concat(buildMusicQueryForms(aiTerm));
+          var aiLower = queryTextLower + ' ' + aiTerm.toLowerCase();
+          searchItunesTerms([aiTerm], aiForms, aiLower, function (err3, matched3) {
+            if (settled) { return; }
+            if (matched3 && matched3.length) {
+              settle(null, matched3, { usedTerm: aiTerm, source: 'itunes-ai' });
+              return;
+            }
+            fetchMokoriSearch(aiTerm, function (err4, tracks4) {
+              if (settled) { return; }
+              settle(null, rankTracks(tracks4, aiForms, aiLower), { usedTerm: aiTerm, source: 'mokori-ai' });
+            });
+          });
+        });
+      }
+    });
+  }
+
+  function searchMusic(query, callback) {
+    smartSearchMusic(query, callback);
   }
 
   function warmMediaServer() {
@@ -1064,6 +1837,7 @@
       if (url.indexOf('http') !== 0) {
         url = MEDIA_API_BASE + url;
       }
+      fullCacheSet(track, url);
       callback(url);
     });
   }
@@ -1193,6 +1967,7 @@
     }
     clearWebLoadTimer();
     if (webAudio.sourceKind === 'full') {
+      fullCacheRemove(track);
       if (track.previewUrl) {
         startWebSource(track.previewUrl, 'preview', token);
         return;
@@ -1245,6 +2020,11 @@
       return true;
     }
     if (track.artist || track.title) {
+      var cachedFull = fullCacheGet(track);
+      if (cachedFull) {
+        startWebSource(cachedFull, 'full', token);
+        return true;
+      }
       requestFullSource(track, function (fullUrl) {
         if (token !== webAudio.token) {
           return;
@@ -1480,24 +2260,27 @@
     }
     webAudio.lastQuery = q;
     webAudio.searching = true;
+    webAudio.results = [];
+    renderMusicResults([]);
     warmMediaServer();
     if (note) {
       note.textContent = '「' + q + '」を検索中…';
     }
-    searchMusic(q, function (err, tracks) {
+    searchMusic(q, function (err, tracks, meta) {
       webAudio.searching = false;
       if (err || !tracks || !tracks.length) {
         webAudio.results = [];
         renderMusicResults([]);
         if (note) {
-          note.textContent = '見つからなかったよ。別の名前で試してね。';
+          note.textContent = '「' + q + '」は見つからなかったよ。別の名前で試してね。';
         }
         return;
       }
       webAudio.results = tracks;
       renderMusicResults(tracks);
       if (note) {
-        note.textContent = tracks.length + '件 見つかったよ。タップで再生。';
+        note.textContent = tracks.length + '件 見つかったよ。タップで再生。' +
+          (meta && meta.usedTerm && compactMatch(meta.usedTerm) !== compactMatch(q) ? '（' + meta.usedTerm + ' で検索）' : '');
       }
     });
   }
@@ -1511,7 +2294,7 @@
     webAudio.searching = true;
     warmMediaServer();
     showResponse('「' + q + '」をさがしているよ…', 'MUSIC');
-    searchMusic(q, function (err, tracks) {
+    searchMusic(q, function (err, tracks, meta) {
       webAudio.searching = false;
       if (err || !tracks || !tracks.length) {
         showResponse('「' + q + '」は見つからなかったよ。別の名前で試してみてね。', 'MUSIC');
@@ -3612,6 +4395,8 @@
     updateMusicUI();
     setInterval(updateMusicUI, 400);
     renderBgmList();
+    warmServers();
+    setInterval(warmServers, 9 * 60 * 1000);
     bindEvents();
     loadVoices();
     if (window.speechSynthesis) {
