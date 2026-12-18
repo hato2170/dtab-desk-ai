@@ -842,10 +842,9 @@
   var MEDIA_API_BASE = 'https://mokori-media.onrender.com';
   var ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
 
-  /* Free AI (Gemini) relay endpoint.
-     Deploy the relay that holds GEMINI_API_KEY server-side, then put its URL here (one place).
-     e.g. 'https://dtab-ai-relay.<account>.workers.dev/api/chat' */
-  var FREE_AI_URL = '';
+  /* Free AI relay endpoint (Cloudflare Worker: Workers AI free, no API key needed).
+     The relay is deployed at work/dtab-gemini-proxy (uses Cloudflare Workers AI). */
+  var FREE_AI_URL = 'https://dtab-gemini-proxy.hato-admin2026.workers.dev/api/chat';
 
   var webAudio = {
     el: null,
