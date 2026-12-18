@@ -1772,8 +1772,12 @@
      2) 一致する曲が無ければ mokori の検索（安室奈美恵などiTunesに無い曲のサーバー音源）と
         AI によるカタカナ→英語の補正を並行で試す。
      3) どの結果もクエリとの一致度がしきい値未満なら採用しない（別の曲を流さない）。 */
+  var musicSearchCache = {};
+
   function smartSearchMusic(query, callback) {
     var q = trim(query);
+    var cacheKey;
+    var cached;
     var forms;
     var baseTerms = [];
     var i;
@@ -1782,6 +1786,12 @@
 
     if (!q) {
       callback({ message: 'empty' }, [], {});
+      return;
+    }
+    cacheKey = compactMatch(q);
+    cached = musicSearchCache[cacheKey];
+    if (cached && (Date.now() - cached.at) < 60 * 60 * 1000) {
+      callback(null, cached.tracks, cached.meta);
       return;
     }
     forms = buildMusicQueryForms(q);
@@ -1800,6 +1810,9 @@
     queryTextLower = (q + ' ' + baseTerms.join(' ')).toLowerCase();
 
     function done(err, tracks, meta) {
+      if (!err && tracks && tracks.length) {
+        musicSearchCache[cacheKey] = { at: Date.now(), tracks: tracks, meta: meta || {} };
+      }
       callback(err, tracks || [], meta || {});
     }
 
