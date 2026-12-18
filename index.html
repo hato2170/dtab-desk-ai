@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#090b10" id="theme-color-meta">
   <title>dtab Desk AI — 茅ヶ崎</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261219b">
 </head>
 <body>
   <div id="dim-overlay" class="dim-overlay" aria-hidden="true"></div>
@@ -250,6 +250,12 @@
       <p id="music-search-note" class="settings-note" aria-live="polite"></p>
       <div id="music-search-results" class="music-results"></div>
 
+      <div class="setting-block music-volume-block">
+        <label for="music-volume" class="setting-label inline">音量 <span class="js-music-volume-val music-volume-val">80%</span></label>
+        <input id="music-volume" class="music-volume js-music-volume" type="range" min="0" max="100" step="1" value="80" aria-label="音楽の音量">
+        <p class="setting-help small">曲ごとの音量差は自動でならします。うるさいときは下げてね。</p>
+      </div>
+
       <div class="setting-block music-bgm-block">
         <div class="setting-label">作業用BGM（内蔵Lo-Fi）</div>
         <p class="setting-help small">AIに「音楽かけて」「作業用BGM流して」って話しかけても流せるよ。</p>
@@ -302,6 +308,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=20261219a"></script>
+  <script src="app.js?v=20261219b"></script>
 </body>
 </html>

@@ -135,7 +135,8 @@
     geminiModel: 'dtabDeskAi.geminiModel',
     tts: 'dtabDeskAi.tts',
     dim: 'dtabDeskAi.dim',
-    weather: 'dtabDeskAi.weather'
+    weather: 'dtabDeskAi.weather',
+    volume: 'dtabDeskAi.volume'
   };
 
   var WEATHER_URL = 'https://api.open-meteo.com/v1/forecast?latitude=35.33&longitude=139.40&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTokyo';
@@ -168,7 +169,8 @@
     happyTimer: null,
     speechTimer: null,
     timerEndAt: 0,
-    timerInterval: null
+    timerInterval: null,
+    volume: 0.8
   };
 
   function loadState() {
@@ -185,6 +187,12 @@
     if (!state.geminiModel) {
       state.geminiModel = 'gemini-2.5-flash';
     }
+    var savedVol = storageGet(STORAGE_KEYS.volume);
+    var volNum = savedVol === null || typeof savedVol === 'undefined' ? 80 : Number(savedVol);
+    if (isNaN(volNum)) { volNum = 80; }
+    if (volNum < 0) { volNum = 0; }
+    if (volNum > 100) { volNum = 100; }
+    state.volume = volNum / 100;
   }
 
   /* ------------------------------------------------------------------------
@@ -907,6 +915,8 @@
   var audio = {
     ctx: null,
     master: null,
+    limiter: null,
+    outGain: null,
     bus: null,
     delay: null,
     noiseBuffer: null,
@@ -1394,8 +1404,56 @@
     lastArt: null,
     lastQuery: '',
     results: [],
-    searching: false
+    searching: false,
+    routed: false,
+    plainOnly: false,
+    sourceNode: null,
+    webComp: null,
+    webGain: null
   };
+
+  /* 音量スライダーと自動音量調整（ラウドネス均一化）
+     - 内蔵Lo-Fiも <audio> も同じ出力にも通す（audio.outGain がユーザー音量）。
+     - <audio> は CORS 対応の音源だけを createMediaElementSource 経由にする。
+       CORS 非対応でも絶対に無音にならないよう、失敗時は素の <audio> に切り替える。 */
+  function corsMediaUrl(url) {
+    var u = String(url || '');
+    if (!u) { return ''; }
+    if (u.indexOf(MEDIA_API_BASE) === 0 || u.indexOf(MUSIC_API_BASE) === 0) { return u; }
+    if (u.indexOf('https://audio-ssl.itunes.apple.com/') === 0) { return u; }
+    return MEDIA_API_BASE + '/api/music/stream?url=' + encodeURIComponent(u);
+  }
+
+  function updateVolumeUI() {
+    var inputs = queryAll('.js-music-volume');
+    var labels = queryAll('.js-music-volume-val');
+    var pct = Math.round(state.volume * 100);
+    var i;
+    for (i = 0; i < inputs.length; i++) {
+      try { inputs[i].value = String(pct); } catch (e) {}
+    }
+    for (i = 0; i < labels.length; i++) {
+      labels[i].textContent = pct + '%';
+    }
+  }
+
+  function applyVolume(save) {
+    var v = Number(state.volume);
+    if (isNaN(v)) { v = 0.8; }
+    if (v < 0) { v = 0; }
+    if (v > 1) { v = 1; }
+    state.volume = v;
+    if (audio && audio.outGain && audio.outGain.gain) {
+      try { audio.outGain.gain.value = v; } catch (e) {}
+    }
+    if (webAudio.el && !webAudio.routed && typeof webAudio.el.volume !== 'undefined') {
+      try { webAudio.el.volume = v; } catch (e2) {}
+    }
+    if (save) {
+      storageSet(STORAGE_KEYS.volume, String(Math.round(v * 100)));
+    }
+    updateVolumeUI();
+  }
 
   function xhrGetJson(url, timeoutMs, callback) {
     var xhr;
@@ -1849,19 +1907,7 @@
     }
   }
 
-  function ensureWebAudio() {
-    var el;
-    if (webAudio.el) {
-      return webAudio.el;
-    }
-    try {
-      el = document.createElement('audio');
-    } catch (e) {
-      return null;
-    }
-    el.preload = 'auto';
-    try { el.setAttribute('playsinline', ''); } catch (e1) {}
-    el.style.display = 'none';
+  function attachWebAudioHandlers(el) {
     el.onplaying = function () {
       webAudio.loading = false;
       webAudio.statusText = '';
@@ -1879,11 +1925,99 @@
         handleWebSourceProblem(webAudio.token);
       }
     };
+  }
+
+  function createWebAudioElement() {
+    var el = document.createElement('audio');
+    el.preload = 'auto';
+    try { el.setAttribute('playsinline', ''); } catch (e1) {}
+    el.style.display = 'none';
+    attachWebAudioHandlers(el);
     try {
       document.body.appendChild(el);
     } catch (e2) {}
-    webAudio.el = el;
     return el;
+  }
+
+  function setupWebAudioRouting(el) {
+    var src;
+    var comp = null;
+    var gain;
+    if (webAudio.routed) { return true; }
+    if (webAudio.plainOnly) { return false; }
+    try {
+      if (!ensureAudio() || !audio.ctx) { return false; }
+      if (typeof audio.ctx.createMediaElementSource !== 'function') { return false; }
+      try { el.crossOrigin = 'anonymous'; } catch (e0) {}
+      try { el.setAttribute('crossorigin', 'anonymous'); } catch (e0b) {}
+      src = audio.ctx.createMediaElementSource(el);
+      gain = audio.ctx.createGain();
+      gain.gain.value = 1.0;
+      if (typeof audio.ctx.createDynamicsCompressor === 'function') {
+        comp = audio.ctx.createDynamicsCompressor();
+        /* 大きい音だけを抑える（小さい曲はそのまま）。急な爆音・曲ごとの音量差をならす。 */
+        comp.threshold.value = -20;
+        comp.knee.value = 20;
+        comp.ratio.value = 12;
+        comp.attack.value = 0.003;
+        comp.release.value = 0.25;
+        src.connect(comp);
+        comp.connect(gain);
+      } else {
+        src.connect(gain);
+      }
+      if (audio.outGain) {
+        gain.connect(audio.outGain);
+      } else {
+        gain.connect(audio.ctx.destination);
+      }
+      webAudio.sourceNode = src;
+      webAudio.webComp = comp;
+      webAudio.webGain = gain;
+      webAudio.routed = true;
+      return true;
+    } catch (e) {
+      webAudio.routed = false;
+      try { el.removeAttribute('crossorigin'); } catch (e1) {}
+      return false;
+    }
+  }
+
+  function ensureWebAudio() {
+    var el;
+    if (webAudio.el) {
+      return webAudio.el;
+    }
+    try {
+      el = createWebAudioElement();
+    } catch (e) {
+      return null;
+    }
+    webAudio.el = el;
+    setupWebAudioRouting(el);
+    return el;
+  }
+
+  /* CORS や Web Audio の不具合で無音になりそうなときは、素の <audio> に切り替える */
+  function switchToPlainAudio() {
+    var old = webAudio.el;
+    var el;
+    if (old) {
+      try { old.pause(); } catch (e) {}
+      try { old.onplaying = null; old.onended = null; old.onerror = null; } catch (e1) {}
+    }
+    webAudio.routed = false;
+    webAudio.plainOnly = true;
+    webAudio.sourceNode = null;
+    webAudio.webComp = null;
+    webAudio.webGain = null;
+    try {
+      el = createWebAudioElement();
+      try { el.removeAttribute('crossorigin'); } catch (e2) {}
+      webAudio.el = el;
+    } catch (e3) {
+      /* keep old element */
+    }
   }
 
   function safeAudioPlay(el) {
@@ -1933,7 +2067,14 @@
     webAudio.statusText = kind === 'full' ? '読み込み中…' : '試聴を読み込み中…';
     clearWebLoadTimer();
     try { el.pause(); } catch (e) {}
-    try { el.src = url; } catch (e1) {}
+    if (webAudio.routed) {
+      try { el.volume = 1; } catch (eVol) {}
+      try { el.src = corsMediaUrl(url); } catch (e1) {}
+      resumeAudio();
+    } else {
+      try { el.volume = state.volume; } catch (eVol2) {}
+      try { el.src = url; } catch (e1) {}
+    }
     try { el.load(); } catch (e2) {}
     timeoutMs = kind === 'full' ? 12000 : 10000;
     webAudio.loadTimer = setTimeout(function () {
@@ -1980,6 +2121,12 @@
     if (webAudio.sourceKind === 'preview' && !webAudio.triedProxy && track.previewUrl) {
       webAudio.triedProxy = true;
       startWebSource(MEDIA_API_BASE + '/api/music/stream?url=' + encodeURIComponent(track.previewUrl), 'previewProxy', token);
+      return;
+    }
+    /* Web Audio 経由（CORS）で無音・失敗する端末は、素の <audio> で鳴らし直す */
+    if (webAudio.routed && track.previewUrl) {
+      switchToPlainAudio();
+      startWebSource(track.previewUrl, 'preview', token);
       return;
     }
     webAudio.loading = false;
@@ -2394,7 +2541,27 @@
       audio.ctx = new Ctx();
       audio.master = audio.ctx.createGain();
       audio.master.gain.value = 0.0001;
-      audio.master.connect(audio.ctx.destination);
+      audio.outGain = audio.ctx.createGain();
+      audio.outGain.gain.value = state.volume;
+      audio.limiter = null;
+      try {
+        if (typeof audio.ctx.createDynamicsCompressor === 'function') {
+          audio.limiter = audio.ctx.createDynamicsCompressor();
+          audio.limiter.threshold.value = -14;
+          audio.limiter.knee.value = 12;
+          audio.limiter.ratio.value = 12;
+          audio.limiter.attack.value = 0.003;
+          audio.limiter.release.value = 0.25;
+          audio.master.connect(audio.limiter);
+          audio.limiter.connect(audio.outGain);
+        } else {
+          audio.master.connect(audio.outGain);
+        }
+      } catch (eLim) {
+        audio.limiter = null;
+        audio.master.connect(audio.outGain);
+      }
+      audio.outGain.connect(audio.ctx.destination);
 
       audio.bus = audio.ctx.createGain();
       audio.bus.gain.value = 0.84;
@@ -2429,6 +2596,8 @@
       audio.master = null;
       audio.bus = null;
       audio.delay = null;
+      audio.limiter = null;
+      audio.outGain = null;
       return false;
     }
   }
@@ -4301,6 +4470,16 @@
       }
     });
 
+    var musicVolumeInputs = queryAll('.js-music-volume');
+    for (i = 0; i < musicVolumeInputs.length; i++) {
+      on(musicVolumeInputs[i], 'input', function () {
+        var v = Number(this.value);
+        if (isNaN(v)) { v = 80; }
+        state.volume = Math.max(0, Math.min(1, v / 100));
+        applyVolume(true);
+      });
+    }
+
     on(byId('settings-btn'), 'click', openSettings);
     on(byId('settings-close'), 'click', closeSettings);
     on(byId('settings-backdrop'), 'click', closeSettings);
@@ -4395,6 +4574,7 @@
     updateMusicUI();
     setInterval(updateMusicUI, 400);
     renderBgmList();
+    updateVolumeUI();
     warmServers();
     setInterval(warmServers, 9 * 60 * 1000);
     bindEvents();
