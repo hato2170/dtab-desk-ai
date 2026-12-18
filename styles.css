@@ -998,18 +998,20 @@ input:focus {
   position: absolute;
   left: 0;
   right: 0;
-  top: 38vh;
+  top: 36.5vh;
   z-index: 18;
   text-align: center;
 }
 
 .buddy {
   position: relative;
-  display: inline-block;
+  display: block;
   width: 34vmin;
   height: 34vmin;
   max-width: 360px;
   max-height: 360px;
+  margin-left: auto;
+  margin-right: auto;
   cursor: pointer;
   -webkit-transform-origin: 50% 88%;
   transform-origin: 50% 88%;
@@ -1307,7 +1309,7 @@ input:focus {
   right: 0;
   margin-left: auto;
   margin-right: auto;
-  bottom: 13.6vh;
+  bottom: 13vh;
   width: 56vw;
   max-width: 760px;
   min-width: 460px;
@@ -1567,9 +1569,9 @@ input:focus {
   -webkit-justify-content: center;
   justify-content: center;
   height: 34px;
-  width: 21vw;
-  min-width: 150px;
-  max-width: 310px;
+  width: 22vw;
+  min-width: 170px;
+  max-width: 300px;
   margin-right: 13px;
   -webkit-flex-shrink: 1;
   flex-shrink: 1;
@@ -1581,6 +1583,7 @@ input:focus {
   -webkit-box-flex: 1;
   -webkit-flex: 1;
   flex: 1;
+  min-width: 2px;
   height: 6px;
   margin: 0 1.5px;
   border-radius: 99px;

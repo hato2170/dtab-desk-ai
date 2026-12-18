@@ -902,7 +902,7 @@
     try {
       audio.master.gain.cancelScheduledValues(audio.ctx.currentTime);
       audio.master.gain.setValueAtTime(Math.max(audio.master.gain.value, 0.0001), audio.ctx.currentTime);
-      audio.master.gain.linearRampToValueAtTime(0.85, audio.ctx.currentTime + 0.25);
+      audio.master.gain.linearRampToValueAtTime(0.95, audio.ctx.currentTime + 0.25);
     } catch (e) {
       /* ignore */
     }
@@ -976,7 +976,7 @@
       try {
         audio.master.gain.cancelScheduledValues(audio.ctx.currentTime);
         audio.master.gain.setValueAtTime(Math.max(audio.master.gain.value, 0.0001), audio.ctx.currentTime);
-        audio.master.gain.linearRampToValueAtTime(0.85, audio.ctx.currentTime + 0.05);
+        audio.master.gain.linearRampToValueAtTime(0.95, audio.ctx.currentTime + 0.05);
       } catch (e) {
         /* ignore */
       }
@@ -1014,7 +1014,7 @@
     if (!holder) {
       return;
     }
-    for (i = 0; i < 24; i++) {
+    for (i = 0; i < 32; i++) {
       bar = document.createElement('span');
       bar.className = 'wave-bar';
       holder.appendChild(bar);
@@ -1042,7 +1042,7 @@
         height = 4 + base * 10;
       } else {
         base = Math.abs(Math.sin(wavePhase * 0.36 + i * 0.55));
-        height = 4 + base * 3.4;
+        height = 4 + base * 5.2;
       }
       if (height < 4) {
         height = 4;
@@ -1424,6 +1424,7 @@
     }
 
     openAskPanel();
+    pulseHappy(1500);
     state.listening = true;
     updateStatus();
     setAskPlaceholder('話しかけてね（ここに入力してもOK）');
@@ -2258,6 +2259,18 @@
     }
   }
 
+  var audioUnlocked = false;
+
+  function unlockAudioOnce() {
+    if (audioUnlocked) {
+      return;
+    }
+    audioUnlocked = true;
+    if (ensureAudio()) {
+      resumeAudio();
+    }
+  }
+
   /* ------------------------------------------------------------------------
      Event binding
      ------------------------------------------------------------------------ */
@@ -2343,6 +2356,9 @@
         startListening();
       }
     });
+
+    on(document, 'click', unlockAudioOnce);
+    on(document, 'touchstart', unlockAudioOnce);
 
     on(document, 'fullscreenchange', updateFullscreenUI);
     on(document, 'webkitfullscreenchange', updateFullscreenUI);
