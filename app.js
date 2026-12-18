@@ -557,6 +557,767 @@
     timer: null
   };
 
+  /* ------------------------------------------------------------------------
+     Real music search & full-song playback
+     - Search : mokori.onrender.com /api/music/search (CORS *) -> mokori-media -> iTunes Search API
+     - Full   : mokori-media.onrender.com /api/music/full (JSON resolver) -> /api/music/fullfile (Range, mp3/m4a)
+     - Preview: iTunes previewUrl (30s) as fallback, then mokori-media /api/music/stream
+     All requests use XMLHttpRequest (ES5) for Android 5.1.1 compatibility.
+     ------------------------------------------------------------------------ */
+
+  var MUSIC_API_BASE = 'https://mokori.onrender.com';
+  var MEDIA_API_BASE = 'https://mokori-media.onrender.com';
+  var ITUNES_SEARCH_URL = 'https://itunes.apple.com/search';
+
+  /* Free AI (Gemini) relay endpoint.
+     Deploy the relay that holds GEMINI_API_KEY server-side, then put its URL here (one place).
+     e.g. 'https://dtab-ai-relay.<account>.workers.dev/api/chat' */
+  var FREE_AI_URL = '';
+
+  var webAudio = {
+    el: null,
+    mode: 'bgm',
+    list: [],
+    index: -1,
+    current: null,
+    sourceKind: '',
+    statusText: '',
+    loading: false,
+    token: 0,
+    loadTimer: null,
+    triedProxy: false,
+    lastArt: null,
+    lastQuery: '',
+    results: [],
+    searching: false
+  };
+
+  function xhrGetJson(url, timeoutMs, callback) {
+    var xhr;
+    var finished = false;
+    var guard = null;
+
+    function done(err, data) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      if (guard) {
+        clearTimeout(guard);
+        guard = null;
+      }
+      callback(err, data);
+    }
+
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open('GET', url, true);
+    } catch (e) {
+      done({ message: 'open' }, null);
+      return;
+    }
+    try { xhr.timeout = timeoutMs || 9000; } catch (e1) {}
+    xhr.onreadystatechange = function () {
+      var data = null;
+      if (xhr.readyState !== 4) {
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try { data = JSON.parse(xhr.responseText); } catch (e2) { data = null; }
+        if (data) {
+          done(null, data);
+        } else {
+          done({ message: 'parse' }, null);
+        }
+      } else {
+        done({ message: 'http', status: xhr.status }, null);
+      }
+    };
+    xhr.onerror = function () { done({ message: 'network' }, null); };
+    xhr.ontimeout = function () { done({ message: 'timeout' }, null); };
+    xhr.onabort = function () { done({ message: 'abort' }, null); };
+    guard = setTimeout(function () { done({ message: 'timeout' }, null); }, (timeoutMs || 9000) + 1500);
+    try {
+      xhr.send();
+    } catch (e3) {
+      done({ message: 'send' }, null);
+    }
+  }
+
+  function normalizeMusicTrack(raw) {
+    var title;
+    var artist;
+    var album;
+    var artwork;
+    var previewUrl;
+    var durationMs;
+    var fullUrl = '';
+
+    if (!raw || typeof raw !== 'object') {
+      return null;
+    }
+    title = trim(raw.title || raw.trackName || '');
+    artist = trim(raw.artist || raw.artistName || '');
+    album = trim(raw.album || raw.collectionName || '');
+    artwork = trim(raw.artwork || raw.artworkUrl || raw.artworkUrl100 || '');
+    previewUrl = trim(raw.previewUrl || '');
+    durationMs = Number(raw.durationMs || raw.trackTimeMillis || 0) || 0;
+
+    if (raw.fullUrl) {
+      fullUrl = String(raw.fullUrl);
+      if (fullUrl.indexOf('http') !== 0) {
+        fullUrl = MEDIA_API_BASE + fullUrl;
+      }
+    } else if (raw.source && raw.sourceId) {
+      fullUrl = MEDIA_API_BASE + '/api/music/fullfile?src=' + encodeURIComponent(String(raw.source)) + '&id=' + encodeURIComponent(String(raw.sourceId));
+    }
+    if (artwork && artwork.indexOf('100x100') !== -1) {
+      artwork = artwork.replace('100x100', '600x600');
+    }
+    if (!title && !previewUrl && !fullUrl) {
+      return null;
+    }
+    return {
+      title: title || '曲名なし',
+      artist: artist,
+      album: album,
+      artwork: artwork,
+      previewUrl: previewUrl,
+      durationMs: durationMs,
+      fullUrl: fullUrl
+    };
+  }
+
+  function parseMusicTracks(data) {
+    var arr;
+    var out = [];
+    var seen = {};
+    var i;
+    var t;
+    var key;
+
+    if (!data) {
+      return out;
+    }
+    arr = data.tracks || data.results;
+    if (!arr || !arr.length) {
+      return out;
+    }
+    for (i = 0; i < arr.length && out.length < 30; i++) {
+      t = normalizeMusicTrack(arr[i]);
+      if (!t) {
+        continue;
+      }
+      if (!t.previewUrl && !t.fullUrl) {
+        continue;
+      }
+      key = (t.artist + '|' + t.title).toLowerCase().replace(/\s+/g, '');
+      if (seen[key]) {
+        continue;
+      }
+      seen[key] = true;
+      out.push(t);
+    }
+    return out;
+  }
+
+  function searchMusic(query, callback) {
+    var q = trim(query);
+    var sources;
+    var idx = 0;
+
+    if (!q) {
+      callback({ message: 'empty' }, []);
+      return;
+    }
+    sources = [
+      MUSIC_API_BASE + '/api/music/search?q=' + encodeURIComponent(q),
+      MEDIA_API_BASE + '/api/music/search?q=' + encodeURIComponent(q),
+      ITUNES_SEARCH_URL + '?term=' + encodeURIComponent(q) + '&country=jp&entity=song&limit=25'
+    ];
+
+    function tryNext(lastErr) {
+      var url;
+      var tracks;
+      if (idx >= sources.length) {
+        callback(lastErr || { message: 'empty' }, []);
+        return;
+      }
+      url = sources[idx];
+      idx += 1;
+      xhrGetJson(url, 9000, function (err, data) {
+        if (err || !data) {
+          tryNext(err);
+          return;
+        }
+        tracks = parseMusicTracks(data);
+        if (!tracks.length) {
+          tryNext({ message: 'no-results' });
+          return;
+        }
+        callback(null, tracks);
+      });
+    }
+    tryNext(null);
+  }
+
+  function warmMediaServer() {
+    var xhr;
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open('GET', MEDIA_API_BASE + '/api/health', true);
+      xhr.send();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function requestFullSource(track, callback) {
+    var qs;
+    if (!track) {
+      callback('');
+      return;
+    }
+    qs = 'artist=' + encodeURIComponent(track.artist || '') +
+      '&title=' + encodeURIComponent(track.title || '') +
+      '&album=' + encodeURIComponent(track.album || '') +
+      '&duration=' + encodeURIComponent(String(Math.round((track.durationMs || 0) / 1000)));
+    xhrGetJson(MEDIA_API_BASE + '/api/music/full?' + qs, 8000, function (err, data) {
+      var url;
+      if (err || !data || !data.ok || !data.url) {
+        callback('');
+        return;
+      }
+      url = String(data.url);
+      if (url.indexOf('http') !== 0) {
+        url = MEDIA_API_BASE + url;
+      }
+      callback(url);
+    });
+  }
+
+  function clearWebLoadTimer() {
+    if (webAudio.loadTimer) {
+      clearTimeout(webAudio.loadTimer);
+      webAudio.loadTimer = null;
+    }
+  }
+
+  function ensureWebAudio() {
+    var el;
+    if (webAudio.el) {
+      return webAudio.el;
+    }
+    try {
+      el = document.createElement('audio');
+    } catch (e) {
+      return null;
+    }
+    el.preload = 'auto';
+    try { el.setAttribute('playsinline', ''); } catch (e1) {}
+    el.style.display = 'none';
+    el.onplaying = function () {
+      webAudio.loading = false;
+      webAudio.statusText = '';
+      clearWebLoadTimer();
+      updateMusicUI();
+    };
+    el.onended = function () {
+      if (webAudio.mode !== 'web') {
+        return;
+      }
+      playWebIndex(webAudio.index + 1);
+    };
+    el.onerror = function () {
+      if (webAudio.mode === 'web' && webAudio.current && webAudio.sourceKind) {
+        handleWebSourceProblem(webAudio.token);
+      }
+    };
+    try {
+      document.body.appendChild(el);
+    } catch (e2) {}
+    webAudio.el = el;
+    return el;
+  }
+
+  function safeAudioPlay(el) {
+    var result;
+    if (!el) {
+      return false;
+    }
+    try {
+      result = el.play();
+    } catch (e) {
+      webAudio.loading = false;
+      webAudio.statusText = '再生ボタンを押してね';
+      updateMusicUI();
+      return false;
+    }
+    if (result && typeof result.catch === 'function') {
+      result.catch(function () {
+        if (webAudio.mode === 'web') {
+          webAudio.loading = false;
+          webAudio.statusText = '▶を押して再生してね';
+          updateMusicUI();
+        }
+      });
+    }
+    return true;
+  }
+
+  function stopWebAudio() {
+    clearWebLoadTimer();
+    if (webAudio.el) {
+      try { webAudio.el.pause(); } catch (e) {}
+    }
+    webAudio.token += 1;
+    webAudio.loading = false;
+    webAudio.sourceKind = '';
+    webAudio.statusText = '';
+  }
+
+  function startWebSource(url, kind, token) {
+    var el = webAudio.el;
+    var timeoutMs;
+    if (!el || token !== webAudio.token) {
+      return;
+    }
+    webAudio.sourceKind = kind;
+    webAudio.loading = true;
+    webAudio.statusText = kind === 'full' ? '読み込み中…' : '試聴を読み込み中…';
+    clearWebLoadTimer();
+    try { el.pause(); } catch (e) {}
+    try { el.src = url; } catch (e1) {}
+    try { el.load(); } catch (e2) {}
+    timeoutMs = kind === 'full' ? 12000 : 10000;
+    webAudio.loadTimer = setTimeout(function () {
+      if (token !== webAudio.token) {
+        return;
+      }
+      handleWebSourceProblem(token);
+    }, timeoutMs);
+    safeAudioPlay(el);
+    updateMusicUI();
+  }
+
+  function fallbackToPreview(token) {
+    var track = webAudio.current;
+    if (token !== webAudio.token) {
+      return;
+    }
+    if (track && track.previewUrl) {
+      startWebSource(track.previewUrl, 'preview', token);
+      return;
+    }
+    webAudio.loading = false;
+    webAudio.statusText = '再生できる音源がありません';
+    updateMusicUI();
+  }
+
+  function handleWebSourceProblem(token) {
+    var track = webAudio.current;
+    if (token !== webAudio.token || !track) {
+      return;
+    }
+    clearWebLoadTimer();
+    if (webAudio.sourceKind === 'full') {
+      if (track.previewUrl) {
+        startWebSource(track.previewUrl, 'preview', token);
+        return;
+      }
+      webAudio.loading = false;
+      webAudio.statusText = '再生できませんでした';
+      updateMusicUI();
+      return;
+    }
+    if (webAudio.sourceKind === 'preview' && !webAudio.triedProxy && track.previewUrl) {
+      webAudio.triedProxy = true;
+      startWebSource(MEDIA_API_BASE + '/api/music/stream?url=' + encodeURIComponent(track.previewUrl), 'previewProxy', token);
+      return;
+    }
+    webAudio.loading = false;
+    webAudio.statusText = '再生できませんでした';
+    updateMusicUI();
+  }
+
+  function playWebIndex(index) {
+    var list = webAudio.list;
+    var track;
+    var token;
+
+    if (!list || !list.length) {
+      return false;
+    }
+    index = ((index % list.length) + list.length) % list.length;
+    if (!ensureWebAudio()) {
+      return false;
+    }
+    if (audio.playing) {
+      pauseMusic();
+    }
+    webAudio.mode = 'web';
+    webAudio.index = index;
+    webAudio.current = list[index];
+    track = webAudio.current;
+    webAudio.token += 1;
+    token = webAudio.token;
+    webAudio.loading = true;
+    webAudio.triedProxy = false;
+    webAudio.sourceKind = '';
+    webAudio.statusText = track.fullUrl ? '読み込み中…' : 'フル尺を探しています…';
+    clearWebLoadTimer();
+    updateMusicUI();
+
+    if (track.fullUrl) {
+      startWebSource(track.fullUrl, 'full', token);
+      return true;
+    }
+    if (track.artist || track.title) {
+      requestFullSource(track, function (fullUrl) {
+        if (token !== webAudio.token) {
+          return;
+        }
+        if (fullUrl) {
+          startWebSource(fullUrl, 'full', token);
+        } else {
+          fallbackToPreview(token);
+        }
+      });
+      return true;
+    }
+    fallbackToPreview(token);
+    return true;
+  }
+
+  function playBgmIndex(index) {
+    var count = AUDIO_TRACKS.length;
+    stopWebAudio();
+    webAudio.mode = 'bgm';
+    webAudio.current = null;
+    audio.trackIndex = ((index % count) + count) % count;
+    audio.elapsedBase = 0;
+    audio.step = 0;
+    if (audio.ctx) {
+      audio.startedAt = audio.ctx.currentTime;
+      audio.nextNoteTime = audio.ctx.currentTime + 0.08;
+    }
+    if (!audio.playing) {
+      return startMusic();
+    }
+    updateMusicUI();
+    return true;
+  }
+
+  function skipMusic(delta) {
+    if (webAudio.mode === 'web' && webAudio.list.length) {
+      playWebIndex(webAudio.index + delta);
+      return;
+    }
+    changeTrack(delta, audio.playing);
+  }
+
+  function isMusicPlaying() {
+    if (webAudio.mode === 'web' && webAudio.el) {
+      return !webAudio.el.paused && !webAudio.el.ended;
+    }
+    return audio.playing;
+  }
+
+  function stopAnyMusic() {
+    var stopped = false;
+    if (webAudio.mode === 'web' && webAudio.el && !webAudio.el.paused) {
+      try { webAudio.el.pause(); } catch (e) {}
+      stopped = true;
+    }
+    if (audio.playing) {
+      pauseMusic();
+      stopped = true;
+    }
+    updateMusicUI();
+    return stopped;
+  }
+
+  function currentMediaTitle() {
+    if (webAudio.mode === 'web' && webAudio.current) {
+      if (webAudio.current.artist) {
+        return webAudio.current.title + '（' + webAudio.current.artist + '）';
+      }
+      return webAudio.current.title;
+    }
+    return currentTrack().title;
+  }
+
+  function updateMusicArtwork(url) {
+    var imgs;
+    var cards;
+    var i;
+    if (webAudio.lastArt === url) {
+      return;
+    }
+    webAudio.lastArt = url;
+    imgs = queryAll('.js-music-art');
+    for (i = 0; i < imgs.length; i++) {
+      if (url) {
+        imgs[i].src = url;
+      } else {
+        imgs[i].removeAttribute('src');
+      }
+    }
+    cards = queryAll('.js-music-card');
+    for (i = 0; i < cards.length; i++) {
+      if (url) {
+        addClass(cards[i], 'has-art');
+      } else {
+        removeClass(cards[i], 'has-art');
+      }
+    }
+  }
+
+  function renderMusicResults(tracks) {
+    var holder = byId('music-search-results');
+    var i;
+    var t;
+    var btn;
+    var img;
+    var info;
+    var titleEl;
+    var artistEl;
+    var badge;
+
+    if (!holder) {
+      return;
+    }
+    holder.innerHTML = '';
+    if (!tracks || !tracks.length) {
+      return;
+    }
+    for (i = 0; i < tracks.length; i++) {
+      (function (idx) {
+        t = tracks[idx];
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'music-result';
+        img = document.createElement('img');
+        img.className = 'music-result-art';
+        img.alt = '';
+        if (t.artwork) {
+          img.src = t.artwork;
+        } else {
+          img.style.visibility = 'hidden';
+        }
+        info = document.createElement('span');
+        info.className = 'music-result-info';
+        titleEl = document.createElement('span');
+        titleEl.className = 'music-result-title';
+        titleEl.textContent = t.title || '曲名なし';
+        artistEl = document.createElement('span');
+        artistEl.className = 'music-result-artist';
+        artistEl.textContent = (t.artist || '') + (t.album ? ' · ' + t.album : '');
+        info.appendChild(titleEl);
+        info.appendChild(artistEl);
+        badge = document.createElement('span');
+        badge.className = 'music-result-badge ' + (t.fullUrl ? 'full' : 'auto');
+        badge.textContent = t.fullUrl ? 'フル' : 'おまかせ';
+        btn.appendChild(img);
+        btn.appendChild(info);
+        btn.appendChild(badge);
+        on(btn, 'click', function () {
+          webAudio.list = tracks;
+          playWebIndex(idx);
+          closeMusicModal();
+          showResponse('「' + (t.title || '') + '」' + (t.artist ? '（' + t.artist + '）' : '') + ' を流すね。', 'MUSIC');
+        });
+        holder.appendChild(btn);
+      })(i);
+    }
+  }
+
+  function renderBgmList() {
+    var holder = byId('music-bgm-list');
+    var i;
+    var t;
+    var btn;
+    var titleEl;
+    var subEl;
+
+    if (!holder) {
+      return;
+    }
+    holder.innerHTML = '';
+    for (i = 0; i < AUDIO_TRACKS.length; i++) {
+      (function (idx) {
+        t = AUDIO_TRACKS[idx];
+        btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'music-bgm-item';
+        titleEl = document.createElement('span');
+        titleEl.className = 'music-bgm-title';
+        titleEl.textContent = t.title;
+        subEl = document.createElement('span');
+        subEl.className = 'music-bgm-sub';
+        subEl.textContent = t.sub;
+        btn.appendChild(titleEl);
+        btn.appendChild(subEl);
+        on(btn, 'click', function () {
+          playBgmIndex(idx);
+          closeMusicModal();
+          showResponse('作業用BGM「' + t.title + '」を流すね。', 'MUSIC');
+        });
+        holder.appendChild(btn);
+      })(i);
+    }
+  }
+
+  function openMusicModal() {
+    var modal = byId('music-modal');
+    if (!modal) {
+      return;
+    }
+    renderBgmList();
+    renderMusicResults(webAudio.results);
+    warmMediaServer();
+    addClass(modal, 'open');
+    modal.setAttribute('aria-hidden', 'false');
+    setTimeout(function () {
+      var input = byId('music-search-input');
+      if (input && input.focus) {
+        try { input.focus(); } catch (e) {}
+      }
+    }, 60);
+  }
+
+  function closeMusicModal() {
+    var modal = byId('music-modal');
+    if (!modal) {
+      return;
+    }
+    removeClass(modal, 'open');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  function runMusicModalSearch() {
+    var input = byId('music-search-input');
+    var note = byId('music-search-note');
+    var q = input ? trim(input.value) : '';
+
+    if (!q) {
+      if (note) {
+        note.textContent = 'アーティスト名か曲名を入れてね。';
+      }
+      return;
+    }
+    webAudio.lastQuery = q;
+    webAudio.searching = true;
+    warmMediaServer();
+    if (note) {
+      note.textContent = '「' + q + '」を検索中…';
+    }
+    searchMusic(q, function (err, tracks) {
+      webAudio.searching = false;
+      if (err || !tracks || !tracks.length) {
+        webAudio.results = [];
+        renderMusicResults([]);
+        if (note) {
+          note.textContent = '見つからなかったよ。別の名前で試してね。';
+        }
+        return;
+      }
+      webAudio.results = tracks;
+      renderMusicResults(tracks);
+      if (note) {
+        note.textContent = tracks.length + '件 見つかったよ。タップで再生。';
+      }
+    });
+  }
+
+  function startSongSearch(query) {
+    var q = trim(query);
+    if (!q) {
+      return;
+    }
+    webAudio.lastQuery = q;
+    webAudio.searching = true;
+    warmMediaServer();
+    showResponse('「' + q + '」をさがしているよ…', 'MUSIC');
+    searchMusic(q, function (err, tracks) {
+      webAudio.searching = false;
+      if (err || !tracks || !tracks.length) {
+        showResponse('「' + q + '」は見つからなかったよ。別の名前で試してみてね。', 'MUSIC');
+        return;
+      }
+      webAudio.results = tracks;
+      renderMusicResults(tracks);
+      webAudio.list = tracks;
+      playWebIndex(0);
+      showResponse('「' + tracks[0].title + '」' + (tracks[0].artist ? '（' + tracks[0].artist + '）' : '') + ' を流すね。', 'MUSIC');
+    });
+  }
+
+  function escapeRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function extractMusicQuery(rawText) {
+    var text = trim(rawText);
+    var lower;
+    var verbs;
+    var suffixes;
+    var genericList;
+    var i;
+    var s;
+    var hit = '';
+    var q;
+    var qLower;
+    var changed;
+
+    if (!text) {
+      return null;
+    }
+    lower = text.toLowerCase();
+    verbs = ['かけてよ', 'かけて', '流してよ', '流して', 'ながして', '再生して', 'さいせいして', '鳴らして', 'ならして', '聞かせて', '聴かせて', '聞きたい', '聴きたい', '再生', 'play'];
+    for (i = 0; i < verbs.length; i++) {
+      if (lower.indexOf(verbs[i]) !== -1) {
+        hit = verbs[i];
+        break;
+      }
+    }
+    if (!hit) {
+      return null;
+    }
+    q = text.replace(new RegExp(escapeRegExp(hit), 'gi'), ' ');
+    q = q.replace(/[、。,.!！?？「」『』"']/g, ' ');
+    q = trim(q.replace(/\s+/g, ' '));
+    q = q.replace(/^(ねえ|ね|あのう|あのさ|あの|ちょっと|お願い|おねがい|please)\s*/i, '');
+    suffixes = ['の曲', 'の音楽', 'のミュージック', 'のうた', '曲', '音楽', 'ミュージック', 'bgm', '作業用', 'を', 'の', 'って', 'っていう', 'という', 'おすすめ', 'オススメ', '一曲', 'いっきょく', '1曲', 'きいて', '聴いて', '聞いて', 'したい', 'して'];
+    changed = true;
+    while (changed) {
+      changed = false;
+      qLower = q.toLowerCase();
+      for (s = 0; s < suffixes.length; s++) {
+        if (q.length > suffixes[s].length && qLower.slice(-suffixes[s].length) === suffixes[s]) {
+          q = trim(q.slice(0, q.length - suffixes[s].length));
+          changed = true;
+          break;
+        }
+      }
+    }
+    q = trim(q);
+    if (!q) {
+      return { generic: true, query: '' };
+    }
+    if (containsAny(q, ['タイマー', 'アラーム', '目覚まし', '電話', 'ストップウォッチ', '天気', 'ニュース'])) {
+      return { blocked: true };
+    }
+    qLower = q.toLowerCase();
+    genericList = ['なんか', 'なにか', '何か', '適当', 'てきとう', 'おすすめ', 'オススメ', '作業用', 'bgm', '音楽', 'ミュージック', '曲', 'ローファイ', 'ろーふぁい', 'lo-fi', 'lofi', '洋楽', '静か', 'ゆっくり'];
+    for (i = 0; i < genericList.length; i++) {
+      if (qLower === genericList[i].toLowerCase()) {
+        return { generic: true, query: '' };
+      }
+    }
+    return { generic: false, query: q };
+  }
+
   function midiToFreq(midi) {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
@@ -832,27 +1593,73 @@
   }
 
   function updateMusicUI() {
-    var track = AUDIO_TRACKS[audio.trackIndex];
-    var elapsed = musicElapsed();
+    var bgmTrack;
+    var cur;
+    var elapsed;
+    var duration;
     var percent;
     var fills;
     var cards;
     var playButtons;
+    var title;
+    var sub;
+    var art;
+    var playing;
     var i;
 
-    if (audio.playing && elapsed >= track.duration) {
-      changeTrack(1, true);
-      return;
+    if (webAudio.mode === 'web' && webAudio.current) {
+      cur = webAudio.current;
+      if (webAudio.el && webAudio.el.currentTime) {
+        elapsed = webAudio.el.currentTime;
+      } else {
+        elapsed = 0;
+      }
+      duration = 0;
+      if (webAudio.el && webAudio.el.duration && isFinite(webAudio.el.duration) && webAudio.el.duration > 0.5) {
+        duration = webAudio.el.duration;
+      } else if (cur.durationMs) {
+        duration = cur.durationMs / 1000;
+      }
+      if (!duration || duration < 1) {
+        duration = 30;
+      }
+      playing = !!(webAudio.el && !webAudio.el.paused && !webAudio.el.ended);
+      title = cur.title || '曲名なし';
+      sub = cur.artist || '';
+      if (webAudio.statusText) {
+        sub = (sub ? sub + ' · ' : '') + webAudio.statusText;
+      } else if (webAudio.sourceKind === 'full') {
+        sub = (sub ? sub + ' · ' : '') + 'フル尺';
+      } else if (webAudio.sourceKind) {
+        sub = (sub ? sub + ' · ' : '') + '30秒試聴';
+      }
+      art = cur.artwork || '';
+      bgmTrack = null;
+    } else {
+      bgmTrack = AUDIO_TRACKS[audio.trackIndex];
+      elapsed = musicElapsed();
+      if (audio.playing && elapsed >= bgmTrack.duration) {
+        changeTrack(1, true);
+        return;
+      }
+      if (elapsed > bgmTrack.duration) {
+        elapsed = bgmTrack.duration;
+      }
+      duration = bgmTrack.duration;
+      playing = audio.playing;
+      title = bgmTrack.title;
+      sub = bgmTrack.sub;
+      art = '';
     }
 
-    if (elapsed > track.duration) {
-      elapsed = track.duration;
-    }
     if (elapsed < 0) {
       elapsed = 0;
     }
+    if (elapsed > duration) {
+      elapsed = duration;
+    }
 
-    percent = Math.round((elapsed / track.duration) * 1000) / 10;
+    percent = Math.round((elapsed / duration) * 1000) / 10;
     if (percent < 0) {
       percent = 0;
     }
@@ -860,10 +1667,11 @@
       percent = 100;
     }
 
-    setTextAll('.js-track-title', track.title);
-    setTextAll('.js-track-sub', track.sub);
+    setTextAll('.js-track-title', title);
+    setTextAll('.js-track-sub', sub);
     setTextAll('.js-music-current', formatClockTime(elapsed));
-    setTextAll('.js-music-duration', formatClockTime(track.duration));
+    setTextAll('.js-music-duration', formatClockTime(duration));
+    updateMusicArtwork(art);
 
     fills = queryAll('.js-music-fill');
     for (i = 0; i < fills.length; i++) {
@@ -872,7 +1680,7 @@
 
     cards = queryAll('.js-music-card');
     for (i = 0; i < cards.length; i++) {
-      if (audio.playing) {
+      if (playing) {
         addClass(cards[i], 'is-playing');
       } else {
         removeClass(cards[i], 'is-playing');
@@ -881,8 +1689,8 @@
 
     playButtons = queryAll('.js-play');
     for (i = 0; i < playButtons.length; i++) {
-      playButtons[i].setAttribute('aria-label', audio.playing ? '一時停止' : '再生');
-      playButtons[i].setAttribute('title', audio.playing ? '一時停止' : '再生');
+      playButtons[i].setAttribute('aria-label', playing ? '一時停止' : '再生');
+      playButtons[i].setAttribute('title', playing ? '一時停止' : '再生');
     }
   }
 
@@ -953,6 +1761,15 @@
   }
 
   function togglePlayMusic() {
+    if (webAudio.mode === 'web' && webAudio.current && webAudio.el) {
+      if (webAudio.el.paused) {
+        safeAudioPlay(webAudio.el);
+      } else {
+        try { webAudio.el.pause(); } catch (e) {}
+      }
+      updateMusicUI();
+      return;
+    }
     if (audio.playing) {
       pauseMusic();
       return;
@@ -1667,7 +2484,7 @@
     var app = byId('app');
     var duration;
     var themeTarget;
-    var track;
+    var musicReq;
     var remaining;
 
     /* Timer cancel / remaining */
@@ -1703,29 +2520,50 @@
     }
 
     /* Music */
-    if (containsAny(lower, ['音楽', 'ミュージック', 'bgm', '曲'])) {
-      track = currentTrack();
+    musicReq = extractMusicQuery(text);
+    if (musicReq && musicReq.blocked) {
+      musicReq = null;
+    }
+    if (containsAny(lower, ['音楽', 'ミュージック', 'bgm', '曲', 'lo-fi', 'lofi', 'ローファイ']) || musicReq) {
       if (containsAny(text, ['何の曲', '曲名', '今の曲', 'なんの曲', 'なにの曲'])) {
-        return { reply: '今は「' + track.title + '」を' + (audio.playing ? '再生中だよ。' : '選んでいるよ。') };
+        return { reply: '今は「' + currentMediaTitle() + '」を' + (isMusicPlaying() ? '再生中だよ。' : '選んでいるよ。') };
       }
       if (containsAny(text, ['止め', 'とめて', '停止', 'ストップ', '消して', 'off'])) {
-        if (audio.playing) {
-          pauseMusic();
+        if (stopAnyMusic()) {
           return { reply: '音楽を止めたよ。' };
         }
         return { reply: '音楽は止まっているよ。' };
       }
       if (containsAny(text, ['次の曲', 'つぎの曲', '次へ', 'スキップ', '次の'])) {
-        changeTrack(1, audio.playing);
-        return { reply: '次の曲「' + currentTrack().title + '」にしたよ。' };
+        skipMusic(1);
+        return { reply: '次の曲「' + currentMediaTitle() + '」にしたよ。' };
       }
       if (containsAny(text, ['前の曲', 'まえの曲', '戻して', 'バック'])) {
-        changeTrack(-1, audio.playing);
-        return { reply: '前の曲「' + currentTrack().title + '」にしたよ。' };
+        skipMusic(-1);
+        return { reply: '前の曲「' + currentMediaTitle() + '」にしたよ。' };
+      }
+      if (musicReq && musicReq.query && !musicReq.generic) {
+        startSongSearch(musicReq.query);
+        return { reply: '「' + musicReq.query + '」で探すね。', source: 'MUSIC' };
+      }
+      if (containsAny(lower, ['作業用', 'lo-fi', 'lofi', 'ローファイ']) || (musicReq && musicReq.generic)) {
+        if (webAudio.mode === 'web' || !audio.playing) {
+          if (!playBgmIndex(audio.trackIndex)) {
+            return { reply: 'この端末では音楽再生に対応していないみたい。' };
+          }
+          return { reply: '作業用BGM「' + currentTrack().title + '」を流すね。' };
+        }
+        return { reply: 'もう作業用BGM「' + currentTrack().title + '」が流れているよ。' };
       }
       if (containsAny(text, ['かけて', 'つけて', '流して', '再生', 'スタート', 'play', 'ならして', '鳴らして'])) {
+        if (webAudio.mode === 'web') {
+          if (!playBgmIndex(audio.trackIndex)) {
+            return { reply: 'この端末では音楽再生に対応していないみたい。' };
+          }
+          return { reply: '作業用BGM「' + currentTrack().title + '」に切り替えたよ。' };
+        }
         if (audio.playing) {
-          return { reply: 'もう流れているよ。「' + track.title + '」だよ。' };
+          return { reply: 'もう流れているよ。「' + currentTrack().title + '」だよ。' };
         }
         if (!startMusic()) {
           return { reply: 'この端末では音楽再生に対応していないみたい。' };
@@ -1733,7 +2571,7 @@
         return { reply: '「' + currentTrack().title + '」を流すね。' };
       }
       if (text === '音楽' || text === 'ミュージック') {
-        return { reply: '音楽を流すときは「音楽かけて」って言ってね。' };
+        return { reply: '音楽を流すときは「音楽かけて」って言ってね。「STUTSかけて」みたいにアーティスト名も探せるよ。' };
       }
     }
 
@@ -1981,6 +2819,70 @@
     });
   }
 
+  function callFreeAI(question, callback) {
+    var xhr;
+    var finished = false;
+
+    function done(err, reply, status) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      callback(err, reply, status);
+    }
+
+    if (!FREE_AI_URL) {
+      done({ message: 'no-endpoint', status: 0 }, null, 0);
+      return;
+    }
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open('POST', FREE_AI_URL, true);
+      xhr.setRequestHeader('Content-Type', 'application/json');
+    } catch (e) {
+      done({ message: 'open', status: 0 }, null, 0);
+      return;
+    }
+    try { xhr.timeout = 45000; } catch (e1) {}
+    xhr.onreadystatechange = function () {
+      var data;
+      var reply;
+      if (xhr.readyState !== 4) {
+        return;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (e2) { data = null; }
+        reply = '';
+        if (data) {
+          if (typeof data.reply === 'string') {
+            reply = data.reply;
+          } else if (typeof data.text === 'string') {
+            reply = data.text;
+          } else if (typeof data.response === 'string') {
+            reply = data.response;
+          } else if (data.assistantMessage && typeof data.assistantMessage.content === 'string') {
+            reply = data.assistantMessage.content;
+          }
+        }
+        if (reply) {
+          done(null, trim(reply), xhr.status);
+        } else {
+          done({ message: 'empty', status: xhr.status }, null, xhr.status);
+        }
+      } else {
+        done({ message: 'http', status: xhr.status }, null, xhr.status);
+      }
+    };
+    xhr.onerror = function () { done({ message: 'network', status: 0 }, null, 0); };
+    xhr.ontimeout = function () { done({ message: 'timeout', status: 0 }, null, 0); };
+    try {
+      xhr.send(JSON.stringify({ prompt: buildGeminiPrompt(question), message: question }));
+    } catch (e3) {
+      done({ message: 'send', status: 0 }, null, 0);
+    }
+  }
+
   function geminiErrorMessage(err) {
     var status = err && err.status ? err.status : 0;
     if (err && err.message === 'timeout') {
@@ -2014,6 +2916,24 @@
     if (state.geminiKey) {
       setThinking(true);
       callGemini(question, function (err, reply) {
+        var message;
+        setThinking(false);
+        if (err || !reply) {
+          message = geminiErrorMessage(err);
+          showResponse(message, 'GEMINI');
+          speak(message);
+          return;
+        }
+        showResponse(reply, 'GEMINI');
+        speak(reply);
+        pulseHappy(1600);
+      });
+      return;
+    }
+
+    if (FREE_AI_URL) {
+      setThinking(true);
+      callFreeAI(question, function (err, reply) {
         var message;
         setThinking(false);
         if (err || !reply) {
@@ -2299,14 +3219,32 @@
     }
     for (i = 0; i < prevButtons.length; i++) {
       on(prevButtons[i], 'click', function () {
-        changeTrack(-1, audio.playing);
+        skipMusic(-1);
       });
     }
     for (i = 0; i < nextButtons.length; i++) {
       on(nextButtons[i], 'click', function () {
-        changeTrack(1, audio.playing);
+        skipMusic(1);
       });
     }
+
+    var musicSearchButtons = queryAll('.js-music-search');
+    for (i = 0; i < musicSearchButtons.length; i++) {
+      on(musicSearchButtons[i], 'click', openMusicModal);
+    }
+    on(byId('music-close'), 'click', closeMusicModal);
+    on(byId('music-backdrop'), 'click', closeMusicModal);
+    on(byId('music-search-btn'), 'click', runMusicModalSearch);
+    on(byId('music-search-input'), 'keydown', function (event) {
+      var key = event.key || '';
+      var code = event.keyCode || event.which;
+      if (key === 'Enter' || code === 13) {
+        if (event.preventDefault) {
+          event.preventDefault();
+        }
+        runMusicModalSearch();
+      }
+    });
 
     on(byId('settings-btn'), 'click', openSettings);
     on(byId('settings-close'), 'click', closeSettings);
@@ -2368,8 +3306,11 @@
       var key = event.key || '';
       var code = event.keyCode || event.which;
       if (key === 'Escape' || key === 'Esc' || code === 27) {
+        var musicModal = byId('music-modal');
         if (modal && hasClass(modal, 'open')) {
           closeSettings();
+        } else if (musicModal && hasClass(musicModal, 'open')) {
+          closeMusicModal();
         } else if (byId('ask-panel') && !hasClass(byId('ask-panel'), 'hidden')) {
           cancelAsk();
         } else {
@@ -2398,6 +3339,7 @@
     setInterval(fetchWeather, 30 * 60 * 1000);
     updateMusicUI();
     setInterval(updateMusicUI, 400);
+    renderBgmList();
     bindEvents();
     loadVoices();
     if (window.speechSynthesis) {

@@ -94,7 +94,7 @@
         </div>
 
         <div class="music-card glass-card interior-music js-music-card">
-          <div class="music-art" aria-hidden="true"><div class="music-art-ring"><span></span></div></div>
+          <div class="music-art" aria-hidden="true"><div class="music-art-ring"><span></span></div><img class="music-art-img js-music-art" alt=""></div>
           <div class="music-body">
             <div class="music-top">
               <div class="music-titles">
@@ -102,6 +102,9 @@
                 <div class="music-sub js-track-sub">Lo-Fi Ambient</div>
               </div>
               <div class="music-controls">
+                <button type="button" class="music-btn js-music-search" aria-label="曲を検索" title="曲を検索">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+                </button>
                 <button type="button" class="music-btn js-prev" aria-label="前の曲" title="前の曲">
                   <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="2.4" height="14" rx="1"></rect><path d="M18.5 5.4v13.2L8.5 12z"></path></svg>
                 </button>
@@ -172,6 +175,10 @@
         </div>
 
         <div class="music-card glass-card companion-music js-music-card">
+          <img class="js-music-art companion-art" alt="">
+          <button type="button" class="music-btn js-music-search" aria-label="曲を検索" title="曲を検索">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+          </button>
           <button type="button" class="music-btn js-prev" aria-label="前の曲" title="前の曲">
             <svg class="icon icon-sm" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="2.4" height="14" rx="1"></rect><path d="M18.5 5.4v13.2L8.5 12z"></path></svg>
           </button>
@@ -184,11 +191,13 @@
           </button>
           <div class="music-body">
             <div class="music-title js-track-title">Midnight Window</div>
+            <div class="music-sub js-track-sub">Lo-Fi Ambient</div>
             <div class="music-progress-wrap">
               <div class="music-progress"><div class="music-progress-fill js-music-fill"></div></div>
             </div>
           </div>
           <span class="music-time js-music-current">0:00</span>
+          <span class="music-time js-music-duration">0:00</span>
         </div>
       </section>
 
@@ -219,6 +228,32 @@
         </button>
       </div>
     </main>
+  </div>
+
+  <div id="music-modal" class="modal" aria-hidden="true">
+    <div class="modal-backdrop" id="music-backdrop"></div>
+    <div class="modal-card music-modal-card" role="dialog" aria-modal="true" aria-labelledby="music-modal-title">
+      <div class="modal-head">
+        <div>
+          <div class="modal-kicker">MUSIC SEARCH</div>
+          <h2 id="music-modal-title">曲をさがす</h2>
+        </div>
+        <button type="button" id="music-close" class="icon-btn modal-close" aria-label="曲検索を閉じる" title="閉じる">×</button>
+      </div>
+
+      <div class="music-search-row">
+        <input id="music-search-input" class="setting-input" type="search" placeholder="アーティスト名・曲名（例：STUTS）" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="曲・アーティスト検索">
+        <button type="button" id="music-search-btn" class="primary-btn">検索</button>
+      </div>
+      <p id="music-search-note" class="settings-note" aria-live="polite"></p>
+      <div id="music-search-results" class="music-results"></div>
+
+      <div class="setting-block music-bgm-block">
+        <div class="setting-label">作業用BGM（内蔵Lo-Fi）</div>
+        <p class="setting-help small">AIに「音楽かけて」「作業用BGM流して」って話しかけても流せるよ。</p>
+        <div id="music-bgm-list" class="music-bgm-list"></div>
+      </div>
+    </div>
   </div>
 
   <div id="settings-modal" class="modal" aria-hidden="true">
